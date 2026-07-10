@@ -21,16 +21,13 @@
     <nav class="abas">
       <button class="aba" data-aba="painel" aria-selected="true">Painel</button>
       <button class="aba" data-aba="diagnostico">Diagnóstico</button>
-      <button class="aba" data-aba="nivel">Nível &amp; lacunas</button>
-      <button class="aba" data-aba="plano">Plano de Trabalho</button>
-      <button class="aba" data-aba="dossie">Dossiê</button>
+      <button class="aba" data-aba="plano">Plano</button>
+      <button class="aba" data-aba="dossie">Dossiê &amp; Documentos</button>
       <button class="aba" data-aba="agenda">Agenda</button>
-      <button class="aba" data-aba="transp">Transparência</button>
-      <button class="aba" data-aba="artefatos">Artefatos</button>
-      <button class="aba" data-aba="roteiro">Roteiro</button>
     </nav>
     <div class="acoes-top">
       <span id="cli-box" class="cli-box" title="RPPS/cliente ativo"></span>
+      <button id="btn-ajuda" class="ic" title="Como certificar / roteiro e prazos">?</button>
       <button id="btn-tema" class="ic" title="Modo escuro/claro">◐</button>
       <button id="btn-reset" class="ic" title="Limpar dados do RPPS ativo">⟲</button>
     </div>
@@ -39,14 +36,20 @@
   <main>
     <section id="p-painel" class="painel"></section>
     <section id="p-diagnostico" class="painel" hidden></section>
-    <section id="p-nivel" class="painel" hidden></section>
     <section id="p-plano" class="painel" hidden></section>
     <section id="p-dossie" class="painel" hidden></section>
     <section id="p-agenda" class="painel" hidden></section>
-    <section id="p-transp" class="painel" hidden></section>
-    <section id="p-artefatos" class="painel" hidden></section>
-    <section id="p-roteiro" class="painel" hidden></section>
   </main>
+
+  <!-- Drawer deslizante genérico (documento único, ajuda, proposta, portal…) -->
+  <div id="drawer" class="drawer" hidden>
+    <div class="drawer-back" id="drawer-back"></div>
+    <aside class="drawer-panel" role="dialog" aria-modal="true">
+      <header class="drawer-head"><h3 id="drawer-tit"></h3>
+        <button id="drawer-x" class="ic" title="Fechar (Esc)">✕</button></header>
+      <div id="drawer-body" class="drawer-body"></div>
+    </aside>
+  </div>
 
   <footer class="rod">
     Dados salvos localmente no seu navegador (localStorage) — nada é enviado a servidores.

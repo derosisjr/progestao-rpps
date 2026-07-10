@@ -215,6 +215,32 @@ html[data-tema="escuro"] .row-pend td { background: rgba(181,73,10,.14); }
 /* Artefatos — nota da IA */
 .art-nota { font-size: .8rem; color: var(--muted); margin-bottom: 6px; min-height: 1.2em; }
 
+/* Drawer deslizante (documento único / ajuda / proposta) */
+.drawer { position: fixed; inset: 0; z-index: 50; }
+.drawer[hidden] { display: none; }
+.drawer-back { position: absolute; inset: 0; background: rgba(6,14,26,.5); }
+.drawer-panel { position: absolute; top: 0; right: 0; height: 100%; width: min(820px, 96vw);
+  background: var(--paper); border-left: 2px solid var(--gold); box-shadow: -8px 0 30px rgba(0,0,0,.3);
+  display: flex; flex-direction: column; animation: drawerIn .18s ease; }
+@keyframes drawerIn { from { transform: translateX(30px); opacity: .6; } to { transform: none; opacity: 1; } }
+.drawer-head { display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 12px 16px; border-bottom: 1px solid var(--line); background: var(--card); }
+.drawer-head h3 { margin: 0; font-size: 1rem; }
+.drawer-body { padding: 14px 16px; overflow: auto; }
+.drawer-cta { margin: 0 0 12px; }
+
+/* Cofre de evidências — clipe de anexo */
+.ev-clip { background: none; border: none; cursor: pointer; font-size: .95rem; opacity: .5; padding: 0 2px; }
+.ev-clip.tem { opacity: 1; }
+.ev-clip:hover { opacity: 1; }
+.tr-transp td { background: rgba(201,168,76,.05); }
+.transp-det summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
+.transp-det .check-lista { margin-top: 8px; }
+.niv-embed { margin: 6px 0 14px; }
+.niv-embed > summary { cursor: pointer; color: var(--muted); font-size: .88rem; }
+.bench { background: rgba(201,168,76,.08); border-radius: 8px; padding: 6px 10px; }
+.urg-vencido { color: #b5490a; font-weight: 700; }
+
 /* Painel da Carteira (2+ clientes) */
 .carteira { border-color: var(--gold); }
 .carteira-tbl tr[data-cli] { cursor: pointer; }
