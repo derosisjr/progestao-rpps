@@ -852,7 +852,7 @@ Responda ESTRITAMENTE no schema JSON solicitado.`;
     const nota = $("#art-nota");
     if (nota) nota.textContent = !podeIA ? "" : (iaMd
       ? "✅ Minuta completa gerada por IA — revisar (inclusive juridicamente) antes de aprovar."
-      : "Este é o modelo-base. Clique em \"Gerar minuta completa (IA)\" para o texto integral já adaptado ao RPPS.");
+      : "Modelo estruturado do documento — clique em \"Gerar minuta completa (IA)\" para o texto integral já adaptado ao RPPS.");
     $("#art-copy") && ($("#art-copy").onclick = () => navigator.clipboard.writeText(artefatoAtual.md).then(() => toast("Copiado.")));
     $("#art-down") && ($("#art-down").onclick = () => baixar(artefatoAtual.nome, artefatoAtual.md));
     $("#art-word") && ($("#art-word").onclick = () => baixarDoc(artefatoAtual.nome.replace(/\.md$/, ""), artefatoAtual.md));
@@ -875,22 +875,29 @@ Responda ESTRITAMENTE no schema JSON solicitado.`;
     const ctx = ia ? `\nCONTEXTO JÁ LEVANTADO SOBRE ESTE RPPS (da análise documental):\n- Situação: ${ia.justificativa || ""}\n- Evidências existentes: ${(ia.evidencias || []).join("; ") || "—"}\n- Lacunas apontadas: ${(ia.lacunas || []).join("; ") || "—"}\n` : "";
     const ente = `${p.enteNome || "[ENTE]"} — ${p.municipio || "[MUNICÍPIO]"}/${p.uf || "UF"}`;
     const ug = (p.rppsNome || "[UNIDADE GESTORA DO RPPS]") + (p.rppsCnpj ? ` (CNPJ ${p.rppsCnpj})` : "");
-    return `Você é consultor especialista em certificação Pró-Gestão RPPS (Manual v${PG.versao}) atendendo um RPPS de equipe reduzida e sem capacitação prévia. Redija o documento COMPLETO e pronto para adaptação, que permita a este RPPS atender ao NÍVEL ${romano[alvo]} da ação ${a.id} — ${a.nome}.
+    const esqueleto = (a.artefato && a.artefato.esqueleto) || "";
+    return `Você é consultor especialista em certificação Pró-Gestão RPPS (Manual v${PG.versao}) atendendo um RPPS de equipe reduzida e sem capacitação prévia.
 
+Sua tarefa é PRODUZIR O DOCUMENTO OFICIAL FINAL — pronto para revisão e assinatura pelas instâncias do RPPS. NÃO escreva uma descrição do documento, um resumo dos requisitos do Pró-Gestão nem um parecer de consultoria: escreva o PRÓPRIO documento, com o texto integral que ele teria ao ser publicado.
+
+Documento a produzir: ${a.artefato.titulo}
+Ação ${a.id} — ${a.nome}. Nível-alvo: ${romano[alvo]}.
 RPPS: ${ug}
 Ente federativo: ${ente}
-Documento a produzir: ${a.artefato.titulo}
 
-REQUISITOS DA AÇÃO (acumulados por nível — o documento deve satisfazer até o Nível ${romano[alvo]}):
+ESTRUTURA OBRIGATÓRIA (siga exatamente esta ordem de seções/artigos, expandindo cada uma com texto real):
+${esqueleto || TIPO_INSTRUCAO[a.artefato.tipo] || TIPO_INSTRUCAO.documento}
+
+CRITÉRIO DE SUFICIÊNCIA — o documento deve satisfazer estes requisitos do Pró-Gestão até o Nível ${romano[alvo]} (NÃO reproduza nem parafraseie o texto abaixo; instancie o documento real que os cumpre):
 ${nivTxt}
 ${ctx}
 INSTRUÇÕES DE FORMA:
-- ${TIPO_INSTRUCAO[a.artefato.tipo] || TIPO_INSTRUCAO.documento}
+- Gênero textual: ${TIPO_INSTRUCAO[a.artefato.tipo] || TIPO_INSTRUCAO.documento}
 - Português formal do serviço público brasileiro. Texto INTEGRAL — não use placeholders genéricos como "descreva aqui".
 - NÃO invente números, valores, nomes ou datas internas: onde depender de dado do RPPS, escreva [PREENCHER: descrição exata do que inserir].
 - Cite a base normativa pertinente (Portaria MTP 1.467/2022, Lei 9.717/1998, Resolução CMN 5.272/2025, LC 95/1998 etc.) quando couber.
 - Estruture em Markdown (títulos #/##/###, listas, tabelas | quando úteis).
-- Encerre com a seção "## Evidências a anexar para a auditoria de certificação" e a seção "## Passo a passo de implantação" com 4-8 passos práticos (o que fazer, quem faz, em quanto tempo).
+- NÃO acrescente seções de "evidências a anexar" ou "passo a passo de implantação": o entregável é apenas o documento oficial.
 
 Produza apenas o documento, sem comentários fora dele.`;
   }
@@ -1009,13 +1016,31 @@ Produza apenas o documento, sem comentários fora dele.`;
     if (a.uniforme) return `**Regra uniforme (todos os níveis):** ${a.niveis.I}\n`;
     return NIVEIS.map((r) => `- **Nível ${r}:** ${a.niveis[r]}`).join("\n") + "\n";
   }
+  // Converte o esqueleto concreto do documento (a.artefato.esqueleto) em seções
+  // markdown com marcador [PREENCHER: …] — assim o modelo-base offline já mostra
+  // a estrutura real do documento, não um placeholder genérico.
+  function esqueletoMd(a) {
+    const esq = (a.artefato && a.artefato.esqueleto) || "";
+    if (!esq) return "";
+    let out = "";
+    esq.split("\n").forEach((l) => {
+      l = l.trim();
+      if (!l.startsWith("- ")) return; // ignora a linha "Documento: …"
+      const corpo = l.slice(2).trim();
+      const idx = corpo.indexOf(":");
+      const temTitulo = idx > 0 && idx <= 70;
+      const titulo = temTitulo ? corpo.slice(0, idx).trim() : corpo;
+      const guia = temTitulo ? corpo.slice(idx + 1).trim() : corpo;
+      out += `### ${titulo}\n_[PREENCHER: ${guia}]_\n\n`;
+    });
+    return out;
+  }
   function gerDocumento(a) {
-    return `# ${a.artefato.titulo}\n### Ação ${a.id} — ${a.nome}\n\n${cab()}\n## 1. Objetivo\n${a.resumo}\n\n` +
-      `## 2. Requisitos do Pró-Gestão por nível de aderência\n${niveisMd(a)}\n` +
-      `## 3. Situação atual\n- Nível atingido hoje: **${romano[nivelDe(a.id)]}**\n- Nível-alvo: **${romano[store.perfil.alvo||1]}**\n\n` +
-      `## 4. Conteúdo (preencher)\n_[Descreva aqui o conteúdo exigido pela ação, conforme o nível-alvo acima.]_\n\n` +
-      `## 5. Responsáveis e prazos\n| Etapa | Responsável | Prazo |\n|---|---|---|\n| Elaboração |  |  |\n| Aprovação |  |  |\n| Publicação/divulgação |  |  |\n\n` +
-      `## 6. Evidências para a auditoria\n- [ ] Documento aprovado e datado\n- [ ] Publicação/divulgação comprovada\n- [ ] Registro em ata (quando aplicável)\n`;
+    const corpo = esqueletoMd(a) || "_[Descreva o conteúdo exigido pela ação, conforme o nível-alvo acima.]_\n\n";
+    return `# ${a.artefato.titulo}\n### Ação ${a.id} — ${a.nome}\n\n${cab()}\n## Objetivo\n${a.resumo}\n\n` +
+      `## Requisitos do Pró-Gestão por nível de aderência\n${niveisMd(a)}\n` +
+      `## Situação atual\n- Nível atingido hoje: **${romano[nivelDe(a.id)]}**\n- Nível-alvo: **${romano[store.perfil.alvo||1]}**\n\n` +
+      `---\n\n${corpo}## Aprovação\n${assinaturas()}\n`;
   }
   function gerProcesso(a) {
     const areas = a.id === "1.1" ? "mapeamento" : "manualização (POP)";
@@ -1026,19 +1051,22 @@ Produza apenas o documento, sem comentários fora dele.`;
       `## Áreas a cobrir (marque conforme o nível-alvo)\n- [ ] Benefícios\n- [ ] Arrecadação\n- [ ] Investimentos\n- [ ] Compensação Previdenciária\n- [ ] Atendimento\n- [ ] Financeira\n- [ ] +2 processos de áreas distintas (Administrativa/Atuarial/Jurídica/TI) — Nível IV\n`;
   }
   function gerPolitica(a) {
+    const corpo = esqueletoMd(a) ||
+      (`## Finalidade e abrangência\n_[PREENCHER: objetivo da política e a quem se aplica.]_\n\n` +
+       `## Princípios e diretrizes\n_[PREENCHER: diretrizes gerais, base legal/normativa aplicável.]_\n\n` +
+       `## Responsabilidades\n_[PREENCHER: áreas e responsáveis.]_\n\n` +
+       `## Procedimentos\n_[PREENCHER: detalhamento operacional conforme o nível-alvo (${romano[store.perfil.alvo||1]}).]_\n\n`);
     return `# ${a.artefato.titulo}\n### Ação ${a.id} — ${a.nome}\n\n${cab()}\n` +
-      `## Requisitos por nível\n${niveisMd(a)}\n` +
-      `## 1. Finalidade e abrangência\n_[Objetivo da política e a quem se aplica.]_\n\n` +
-      `## 2. Princípios e diretrizes\n_[Diretrizes gerais, base legal/normativa aplicável.]_\n\n` +
-      `## 3. Responsabilidades\n_[Áreas e responsáveis.]_\n\n` +
-      `## 4. Procedimentos\n_[Detalhamento operacional conforme o nível-alvo (${romano[store.perfil.alvo||1]}).]_\n\n` +
-      `## 5. Publicação e revisão\n- Publicação no site do RPPS: ${store.perfil.site || "[URL]"}\n- Periodicidade de revisão: _[definir]_\n\n` +
-      `## 6. Aprovação\n${assinaturas()}\n`;
+      `## Requisitos por nível\n${niveisMd(a)}\n---\n\n${corpo}` +
+      `## Publicação e revisão\n- Publicação no site do RPPS: ${store.perfil.site || "[URL]"}\n- Periodicidade de revisão: _[PREENCHER: definir]_\n\n` +
+      `## Aprovação\n${assinaturas()}\n`;
   }
   function gerLei(a) {
+    const estrut = esqueletoMd(a);
     return `# MINUTA — ${a.artefato.titulo}\n### Ação ${a.id} — ${a.nome}\n\n${cab()}\n` +
       `> ⚠ Minuta de ato normativo. Adequar à técnica legislativa local e ao ordenamento do ente antes de encaminhar.\n\n` +
-      `## Requisitos do Pró-Gestão a contemplar\n${niveisMd(a)}\n---\n\n` +
+      `## Requisitos do Pró-Gestão a contemplar\n${niveisMd(a)}\n` +
+      (estrut ? `## Estrutura a contemplar (converter em artigos)\n${estrut}` : "") + `---\n\n` +
       `**PROJETO DE LEI Nº ____/${new Date().getFullYear()}** (ou Decreto/Resolução, conforme o caso)\n\n` +
       `_Dispõe sobre ${a.nome.toLowerCase()} no âmbito do ${store.perfil.rppsNome || "RPPS"} do Município de ${store.perfil.municipio || "[MUNICÍPIO]"}/${store.perfil.uf}._\n\n` +
       `**Art. 1º** Esta norma disciplina ${a.nome.toLowerCase()}, observadas as diretrizes do Pró-Gestão RPPS (Manual v${PG.versao}) e a Portaria MTP nº 1.467/2022.\n\n` +

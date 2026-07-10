@@ -27,8 +27,9 @@ import sys
 import unicodedata
 from pathlib import Path
 
-from rubrica import (ACOES, ARTEFATOS, ESSENCIAIS, EVIDENCIAS, MODELO,
-                     ROMANO, TRANSPARENCIA, UNIFORMES, VERSAO_MANUAL, dimensao)
+from rubrica import (ACOES, ARTEFATOS, ESQUELETOS, ESSENCIAIS, EVIDENCIAS,
+                     MODELO, ROMANO, TRANSPARENCIA, UNIFORMES, VERSAO_MANUAL,
+                     dimensao)
 
 BANNER = ("MINUTA GERADA POR IA — documento-base para adaptação. Revisar integralmente "
           "(inclusive juridicamente) e aprovar pelas instâncias competentes antes de qualquer uso oficial.")
@@ -148,22 +149,29 @@ def montar_prompt(acao_id, nome, niveis, alvo, perfil, contexto_analise):
     p = perfil or {}
     ente = f"{p.get('enteNome') or '[ENTE]'} — {p.get('municipio') or '[MUNICÍPIO]'}/{p.get('uf') or 'UF'}"
     ug = f"{p.get('rppsNome') or '[UNIDADE GESTORA DO RPPS]'}" + (f" (CNPJ {p['rppsCnpj']})" if p.get("rppsCnpj") else "")
-    return f"""Você é consultor especialista em certificação Pró-Gestão RPPS (Manual v{VERSAO_MANUAL}) atendendo um RPPS de equipe reduzida e sem capacitação prévia. Redija o documento COMPLETO e pronto para adaptação, que permita a este RPPS atender ao NÍVEL {ROMANO[alvo]} da ação {acao_id} — {nome}.
+    esqueleto = ESQUELETOS.get(acao_id, "")
+    return f"""Você é consultor especialista em certificação Pró-Gestão RPPS (Manual v{VERSAO_MANUAL}) atendendo um RPPS de equipe reduzida e sem capacitação prévia.
 
+Sua tarefa é PRODUZIR O DOCUMENTO OFICIAL FINAL — pronto para revisão e assinatura pelas instâncias do RPPS. NÃO escreva uma descrição do documento, um resumo dos requisitos do Pró-Gestão nem um parecer de consultoria: escreva o PRÓPRIO documento, com o texto integral que ele teria ao ser publicado.
+
+Documento a produzir: {titulo}
+Ação {acao_id} — {nome}. Nível-alvo: {ROMANO[alvo]}.
 RPPS: {ug}
 Ente federativo: {ente}
-Documento a produzir: {titulo}
 
-REQUISITOS DA AÇÃO (acumulados por nível — o documento deve satisfazer até o Nível {ROMANO[alvo]}):
+ESTRUTURA OBRIGATÓRIA (siga exatamente esta ordem de seções/artigos, expandindo cada uma com texto real):
+{esqueleto or TIPO_INSTRUCAO.get(tipo, TIPO_INSTRUCAO['documento'])}
+
+CRITÉRIO DE SUFICIÊNCIA — o documento deve satisfazer estes requisitos do Pró-Gestão até o Nível {ROMANO[alvo]} (NÃO reproduza nem parafraseie o texto abaixo; instancie o documento real que os cumpre):
 {niv_txt}
 {ctx}
 INSTRUÇÕES DE FORMA:
-- {TIPO_INSTRUCAO.get(tipo, TIPO_INSTRUCAO['documento'])}
+- Gênero textual: {TIPO_INSTRUCAO.get(tipo, TIPO_INSTRUCAO['documento'])}
 - Português formal do serviço público brasileiro. Texto INTEGRAL — não use placeholders genéricos como "descreva aqui".
 - NÃO invente números, valores, nomes ou datas internas: onde depender de dado do RPPS, escreva [PREENCHER: descrição exata do que inserir].
 - Cite a base normativa pertinente (Portaria MTP 1.467/2022, Lei 9.717/1998, Resolução CMN 5.272/2025, LC 95/1998 etc.) quando couber.
 - Estruture em Markdown (títulos #/##/###, listas, tabelas | quando úteis).
-- Encerre com a seção "## Evidências a anexar para a auditoria de certificação" listando objetivamente os comprovantes que o RPPS deve juntar, e a seção "## Passo a passo de implantação" com 4-8 passos práticos (o que fazer, quem faz, em quanto tempo).
+- NÃO acrescente seções de "evidências a anexar" ou "passo a passo de implantação": o entregável é apenas o documento oficial.
 
 Produza apenas o documento, sem comentários fora dele."""
 

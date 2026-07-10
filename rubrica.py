@@ -177,6 +177,233 @@ ARTEFATOS = {
     "3.2": ("documento", "Programa de diálogo com segurados e sociedade"),
 }
 
+# Esqueleto CONCRETO de cada documento oficial (espelha `artefato.esqueleto` no
+# dados.js). É a estrutura real de seções/artigos do documento — o modelo deve
+# INSTANCIAR o documento seguindo-a, não descrever requisitos. Regra dos 2
+# espelhos: qualquer ajuste entra aqui E no dados.js juntos.
+ESQUELETOS = {
+    "1.1": (
+        "Documento: MANUAL DE MAPEAMENTO DE PROCESSOS da Unidade Gestora.\n"
+        "- Apresentação: objetivo do manual, abrangência, responsável pela manutenção, controle de versão (nº/data/aprovação).\n"
+        "- Metodologia de mapeamento adotada (notação/fluxo textual, legenda).\n"
+        "- PARA CADA ÁREA exigida no nível-alvo (Benefícios, Arrecadação, e conforme o nível: Investimentos, "
+        "Compensação Previdenciária, Atendimento, Financeira, e processos de Administrativa/Atuarial/Jurídica/TI), "
+        "uma FICHA DE PROCESSO completa com: objetivo do processo; donos e responsáveis; entradas/insumos; "
+        "sequência de etapas numeradas (com responsável e sistema em cada etapa); pontos de decisão; saídas/produtos; "
+        "base legal e normativa; controles e pontos críticos; indicadores de acompanhamento.\n"
+        "- Fluxograma textual (passo a passo) de cada processo.\n"
+        "- Ato de aprovação e cláusula de revisão periódica."),
+    "1.2": (
+        "Documento: MANUAL DE PROCEDIMENTOS (POP) das áreas de atuação.\n"
+        "- Apresentação: finalidade, abrangência, glossário, controle de versão e guarda.\n"
+        "- PARA CADA ÁREA exigida no nível-alvo, um POP com: objetivo; base normativa; responsáveis; "
+        "recursos/sistemas; procedimento passo a passo (numerado, imperativo, com prazos); modelos de documentos/checklists "
+        "usados; tratamento de exceções; registros gerados; indicadores.\n"
+        "- Rotina de atualização (gatilhos de revisão) e ato de aprovação."),
+    "1.3": (
+        "Documento: PLANILHA/QUADRO DE CONTROLE DA CERTIFICAÇÃO PROFISSIONAL (art. 8º-B, II).\n"
+        "- Cabeçalho: RPPS, responsável pelo controle, data-base.\n"
+        "- Tabela por pessoa: Nome | Cargo/Colegiado | Exigência de certificação (S/N) | Certificação apresentada "
+        "| Entidade certificadora | Data de emissão | Validade | Situação (vigente/a vencer/vencida) | Ação necessária.\n"
+        "- Blocos por grupo: Representante legal e diretores; Conselho Deliberativo; Conselho Fiscal; "
+        "Responsável pelas aplicações; Comitê de Investimentos (totalidade).\n"
+        "- Rotina de monitoramento de validade e alerta de renovação; nota sobre reflexo no extrato previdenciário (CADPREV)."),
+    "1.4": (
+        "Documento: RELATÓRIO DE CONTROLE INTERNO (conformidade).\n"
+        "- Identificação: período de referência, área/servidor responsável, base normativa.\n"
+        "- Escopo e metodologia da avaliação.\n"
+        "- Verificações por área de risco (benefícios, arrecadação, investimentos, contábil/financeira, cadastro): "
+        "o que foi testado, achados, conformidades e não conformidades.\n"
+        "- Recomendações e plano de providências (responsável e prazo).\n"
+        "- Acompanhamento de recomendações de relatórios anteriores.\n"
+        "- Conclusão e encaminhamento; registro de reporte ao Conselho Deliberativo (III/IV) e periodicidade "
+        "(semestral I/II; trimestral III/IV)."),
+    "1.5": (
+        "Documento: POLÍTICA DE SEGURANÇA DA INFORMAÇÃO (PSI).\n"
+        "- Finalidade e abrangência (servidores e prestadores).\n"
+        "- Princípios e diretrizes; classificação e temporalidade da informação (III/IV).\n"
+        "- Papéis e responsabilidades (gestor da informação, usuários, TI, Comitê de SI em IV).\n"
+        "- Regras de uso de internet, e-mail e equipamentos (II+).\n"
+        "- Controle de acesso físico e lógico; gestão de credenciais.\n"
+        "- Backup, contingência e continuidade (II+); recuperação de desastres e auditoria de acesso (IV).\n"
+        "- Conscientização e treinamento; tratamento de incidentes.\n"
+        "- Vigência, revisão (≤4 anos em IV) e aprovação; publicação na internet."),
+    "1.6": (
+        "Documento: NORMATIVO DE GESTÃO DA BASE CADASTRAL (Censo e Prova de Vida) + relatório de evidências.\n"
+        "- Objeto e base legal (eSocial, Censo Previdenciário, Prova de Vida).\n"
+        "- eSocial: rotina de envio da folha, responsável, controle dos recibos, meta na Matriz de Risco do MPS.\n"
+        "- Censo Previdenciário: público (ativos, inativos, pensionistas), periodicidade (≤5 anos), meta de cobertura "
+        "(≥80%), procedimento de coleta e atualização, tratamento de divergências.\n"
+        "- Prova de Vida: periodicidade anual (dispensa no ano do censo), canais, bloqueio por óbito/ausência.\n"
+        "- Segurança e guarda dos dados; indicadores; vigência e aprovação."),
+    "2.1": (
+        "Documento: RELATÓRIO DE GOVERNANÇA CORPORATIVA.\n"
+        "- Identificação do RPPS e do período; periodicidade conforme o nível (anual I/II; semestral III; trimestral IV).\n"
+        "- (a) Segurados, receitas e despesas (números do período).\n"
+        "- (b) Evolução atuarial (resultado, plano de custeio, provisões).\n"
+        "- (c) Gestão de investimentos (carteira, rentabilidade x meta, riscos).\n"
+        "- (d) Atividades dos colegiados (reuniões, deliberações relevantes).\n"
+        "- (e) Atividades institucionais (II+).\n"
+        "- (f) Canais de atendimento e ouvidoria (III+).\n"
+        "- Conclusões e registro de ciência dos Conselhos Deliberativo e Fiscal; publicação no site."),
+    "2.2": (
+        "Documento: PLANO DE AÇÃO ANUAL / PLANEJAMENTO ESTRATÉGICO.\n"
+        "- Identidade organizacional (missão, visão, valores) — no Planejamento Estratégico (III/IV).\n"
+        "- Diagnóstico/contexto (SWOT sucinta).\n"
+        "- Objetivos e metas por grande área (benefícios, arrecadação, investimentos, atuarial, governança), "
+        "com metas quantitativas, indicadores, iniciativas, responsáveis e prazos — tabela de metas.\n"
+        "- Horizonte de 5 anos e desdobramento anual; vinculação ao orçamento/PPA (IV).\n"
+        "- Monitoramento, revisão anual e aprovação; publicação no site (III/IV)."),
+    "2.3": (
+        "Documento: RELATÓRIO DE GESTÃO ATUARIAL.\n"
+        "- Identificação e base normativa (Portaria MTP 1.467/2022, arts. 33 e 35).\n"
+        "- Síntese das avaliações atuariais dos 3 últimos exercícios: hipóteses, resultado (déficit/superávit), "
+        "plano de custeio e de amortização — tabela estimado x executado.\n"
+        "- Análise das divergências entre o projetado e o realizado (massa, remuneração, rotatividade, mortalidade).\n"
+        "- Estudo de aderência das hipóteses e parecer do Conselho Deliberativo (III).\n"
+        "- Plano de Trabalho Atuarial e comprovação de cumprimento (IV).\n"
+        "- Conclusões, recomendações e encaminhamento."),
+    "2.4": (
+        "Documento: CÓDIGO DE ÉTICA E CONDUTA (minuta de ato normativo).\n"
+        "- Ementa e preâmbulo (fundamento legal).\n"
+        "- Cap. I — Abrangência, princípios e valores.\n"
+        "- Cap. II — Deveres e condutas esperadas de dirigentes, servidores, conselheiros e partes relacionadas.\n"
+        "- Cap. III — Vedações e conflito de interesses (recebimento de vantagens, uso de informação privilegiada).\n"
+        "- Cap. IV — Comissão de Ética: composição, mandato, competências e funcionamento (III/IV).\n"
+        "- Cap. V — Procedimento de apuração e penalidades; canal de denúncias.\n"
+        "- Cap. VI — Divulgação, capacitação (III), revisão e disposições finais; vigência."),
+    "2.5": (
+        "Documento: POLÍTICA DE SAÚDE E SEGURANÇA DO SERVIDOR E REVISÃO DE APOSENTADORIAS POR INCAPACIDADE.\n"
+        "- Finalidade, abrangência e base legal.\n"
+        "- Exames admissionais e periódicos (fluxo e responsáveis).\n"
+        "- Serviço de perícia médica (estrutura própria/contratada; perícia oficial multiprofissional em IV).\n"
+        "- Ações educativas de saúde e prevenção.\n"
+        "- Revisão das aposentadorias por incapacidade: periodicidade (≤4 anos I/II; ≤3 anos III), procedimento, "
+        "efeitos e registro.\n"
+        "- LTCAT e PPP (III); indicadores; vigência e aprovação."),
+    "2.6": (
+        "Documento: POLÍTICA DE INVESTIMENTOS (base do DPIN) — Resolução CMN 5.272/2025.\n"
+        "- Introdução: objetivos, meta atuarial e horizonte; governança da gestão dos recursos.\n"
+        "- Cenário macroeconômico e premissas.\n"
+        "- Alocação estratégica por segmento (renda fixa, renda variável, exterior, imóveis, estruturados): "
+        "limites mínimo, alvo e máximo por segmento e por tipo de ativo — tabela de alocação.\n"
+        "- Metas de rentabilidade e benchmarks por segmento.\n"
+        "- Metodologia de apreçamento e marcação (a mercado / na curva).\n"
+        "- Gestão de riscos: tipos de risco, limites, VaR/stress, monitoramento.\n"
+        "- Credenciamento e seleção de instituições e produtos (critérios e due diligence).\n"
+        "- Vedações e conflitos de interesse; alçadas e assinaturas conjuntas.\n"
+        "- Controle, transparência e prestação de contas (relatórios mensais, parecer do Comitê, aprovação do "
+        "Conselho Fiscal; relatório anual); ALM (II+).\n"
+        "- Disposições transitórias, vigência e aprovação. Anexo: campos do DPIN."),
+    "2.7": (
+        "Documento: REGIMENTO INTERNO DO COMITÊ DE INVESTIMENTOS (minuta).\n"
+        "- Ementa e preâmbulo.\n"
+        "- Da natureza, finalidade e vinculação do Comitê.\n"
+        "- Da composição, requisitos dos membros (vínculo funcional, certificação) e mandato; nº mínimo por nível "
+        "(3 em I/II; 5 em III/IV, com maioria de efetivos/segurados em IV).\n"
+        "- Das competências e atribuições (parecer mensal, acompanhamento da PI e dos limites CMN).\n"
+        "- Das reuniões: periodicidade mensal, convocação, quórum, pauta.\n"
+        "- Das deliberações, pareceres e voto; impedimentos e conflito de interesses.\n"
+        "- Das atas e do registro das decisões.\n"
+        "- Das vedações; disposições finais; vigência e aprovação pelo Conselho Deliberativo."),
+    "2.8": (
+        "Documento: CHECKLIST DE TRANSPARÊNCIA DO SITE (rol a-r do art. 24 da Portaria MTP 1.467/2022).\n"
+        "- Cabeçalho: RPPS, URL do portal de transparência, responsável, data-base.\n"
+        "- Tabela item a item (a até r): Item | O que publicar | Periodicidade exigida | Publicado (S/N) | "
+        "URL/local | Última atualização | Pendência/ação. Incluir TODOS os itens a-r do rol.\n"
+        "- Observações sobre itens com periodicidade variável por nível (demonstrações contábeis, controle interno, "
+        "Relatório do RPC, passivo judicial III/IV) e rotina de manutenção do portal."),
+    "2.9": (
+        "Documento: ATO NORMATIVO DE LIMITES DE ALÇADAS (minuta).\n"
+        "- Ementa e fundamento.\n"
+        "- Objeto: exigência de assinatura conjunta (≥2 responsáveis) nos atos abrangidos.\n"
+        "- Atos de investimentos sujeitos a dupla assinatura (I/II).\n"
+        "- Atos de gestão de ativos/passivos e atos administrativos com dispêndio (III): faixas de valor e alçada "
+        "correspondente — tabela de alçadas.\n"
+        "- Procedimento de exceção e relatório dos casos que ultrapassarem a alçada, com referendo do Conselho (IV).\n"
+        "- Vigência, publicação e aprovação."),
+    "2.10": (
+        "Documento: NORMATIVO DE SEGREGAÇÃO DE FUNÇÕES + ORGANOGRAMA.\n"
+        "- Objeto e princípio da segregação de funções.\n"
+        "- Separação entre habilitação/concessão de benefícios e implantação/manutenção/pagamento (I/II).\n"
+        "- Separação da gestão de investimentos das atividades administrativo-financeiras (III/IV).\n"
+        "- Matriz de responsabilidades (quem faz o quê) e vedação de acúmulo incompatível.\n"
+        "- Organograma da UG refletindo a segregação; atos de designação distintos.\n"
+        "- Vigência e aprovação."),
+    "2.11": (
+        "Documento: NORMATIVO E ESTRUTURA DA OUVIDORIA.\n"
+        "- Finalidade e princípios (transparência, resposta ao cidadão).\n"
+        "- Canal de atendimento ('fale conosco') e formas de acesso (I).\n"
+        "- Designação do Ouvidor: requisitos (servidor; efetivo em III; certificação em IV) e mandato.\n"
+        "- Competências da Ouvidoria; fluxo de recebimento, tratamento e resposta das manifestações, com prazos.\n"
+        "- Relatórios e indicadores; interação com a Comissão de Ética e o Controle Interno.\n"
+        "- Procedimentos em ato específico (IV); vigência e aprovação."),
+    "2.12": (
+        "Documento: DOSSIÊ DE REQUISITOS DA DIRETORIA EXECUTIVA (modelo/checklist por dirigente).\n"
+        "- Cabeçalho: RPPS, cargo, titular.\n"
+        "- Ficha por dirigente: formação de nível superior (curso/instituição); certidões de antecedentes "
+        "Estadual e Federal; declaração de não incidência nas vedações da LC 64/1990; comprovação de experiência "
+        "mínima de 2 anos em áreas afins; certificação profissional quando exigida.\n"
+        "- Requisitos adicionais por nível: especialização compatível (III); ao menos 1 membro segurado (IV).\n"
+        "- Quadro-resumo de conformidade (requisito | atende S/N | documento comprobatório) e pendências."),
+    "2.13": (
+        "Documento: MINUTA DE LEI/NORMATIVO DO CONSELHO FISCAL.\n"
+        "- Ementa e preâmbulo.\n"
+        "- Da natureza e finalidade (fiscalização).\n"
+        "- Da composição, representação dos segurados (≥1) e requisitos dos membros (art. 8º-B, LC 64/1990); "
+        "paridade e maioria com nível superior (III); todos com nível superior (IV).\n"
+        "- Do mandato, investidura, vacância e recondução.\n"
+        "- Das competências (parecer à prestação de contas; plano de trabalho anual em III+).\n"
+        "- Do funcionamento: reuniões, quórum, deliberações e atas; presidência por representante dos segurados "
+        "com voto de qualidade (III).\n"
+        "- Das vedações e impedimentos; disposições finais e vigência."),
+    "2.14": (
+        "Documento: MINUTA DE LEI/NORMATIVO DO CONSELHO DELIBERATIVO.\n"
+        "- Ementa e preâmbulo.\n"
+        "- Da natureza e finalidade (órgão máximo de deliberação e orientação superior).\n"
+        "- Da composição, representação dos segurados (≥1) e requisitos dos membros (art. 8º-B, LC 64/1990); "
+        "paridade e maioria com nível superior (III); todos com nível superior (IV).\n"
+        "- Do mandato, investidura, vacância e recondução.\n"
+        "- Das competências (aprovar políticas, planos, prestação de contas; relatório de prestação de contas em III+).\n"
+        "- Do funcionamento: reuniões, quórum, deliberações e atas; presidência por representante dos segurados (III).\n"
+        "- Das vedações e impedimentos; disposições finais e vigência."),
+    "2.15": (
+        "Documento: MINUTA DE DISPOSITIVOS LEGAIS SOBRE MANDATO, REPRESENTAÇÃO E RECONDUÇÃO.\n"
+        "- Ementa e objeto (alteração/edição da lei do RPPS).\n"
+        "- Do processo de escolha da Diretoria e dos Conselhos (forma de indicação/eleição).\n"
+        "- Da duração do mandato (preferencialmente 4 anos) e das hipóteses de recondução.\n"
+        "- Da representação dos segurados.\n"
+        "- Da prestação de contas anual ao Conselho Deliberativo (III+) e da proteção do mandato dos diretores OU "
+        "exigência de experiência de 2 anos + certificação (III+).\n"
+        "- Da perda de mandato e substituição; vigência."),
+    "2.16": (
+        "Documento: PLANO DO QUADRO DE PESSOAL DA UNIDADE GESTORA.\n"
+        "- Objetivo e base legal.\n"
+        "- Estrutura organizacional da UG e cargos (efetivos, comissionados, cedidos).\n"
+        "- Quadro de lotação por área com nº de servidores e regime; dedicação exclusiva (≥1 efetivo, I).\n"
+        "- Metas de composição por nível: quadro próprio (II); ≥50% de servidores na estrutura (III); "
+        "servidor dedicado a investimentos e atuário/assessoria atuarial (IV).\n"
+        "- Plano de provimento/capacitação e cronograma; ato de aprovação."),
+    "3.1": (
+        "Documento: PLANO DE AÇÃO DE CAPACITAÇÃO.\n"
+        "- Objetivos e público-alvo (servidores, dirigentes, conselheiros).\n"
+        "- Diagnóstico de necessidades por área.\n"
+        "- Programa de capacitação — tabela: tema | público | carga horária | modalidade | período | responsável. "
+        "Incluir formação básica previdenciária e treinamento de benefícios (I); investimentos (II); gestão "
+        "previdenciária e Programa de Educação Previdenciária sistematizado (III); preparação para certificação (IV).\n"
+        "- Orçamento estimado; indicadores (nº de capacitados, horas); avaliação e evidências (certificados/listas).\n"
+        "- Ato de aprovação e cronograma anual."),
+    "3.2": (
+        "Documento: PROGRAMA DE DIÁLOGO COM OS SEGURADOS E A SOCIEDADE.\n"
+        "- Objetivos e diretrizes de educação previdenciária e transparência ativa.\n"
+        "- Cartilhas/informativos aos segurados (temas RPPS/RPC/benefícios) — linha editorial e canais.\n"
+        "- Audiência pública anual: temas obrigatórios (governança, investimentos, avaliação atuarial), convocação, "
+        "registro (lista de presença e ata).\n"
+        "- Seminários e ações (acesso a benefícios, preparação para aposentadoria, envelhecimento ativo em III; "
+        "ações integradas com os Poderes e finanças pessoais em IV).\n"
+        "- Cronograma anual, responsáveis, indicadores e evidências."),
+}
+
 # Evidências típicas que o auditor espera em cada ação (espelha
 # `evidencias_auditoria` no dados.js).
 EVIDENCIAS = {
