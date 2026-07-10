@@ -198,14 +198,22 @@ def carregar_modelo(aid):
 def preencher_perfil(md, perfil):
     """Troca os tokens [PREENCHER: …] de dados do ente/RPPS pelos valores do
     perfil (espelha preencherPerfil no app.js). Os demais [PREENCHER] ficam."""
+    from datetime import datetime
     p = perfil or {}
     muni = f"{p.get('municipio')}/{p.get('uf')}" if p.get("municipio") and p.get("uf") else (p.get("municipio") or "")
+    resp_ug = (f"{p.get('respUG')} — {p.get('respUGCargo')}" if p.get("respUGCargo") else p.get("respUG")) if p.get("respUG") else ""
+    resp_ente = (f"{p.get('respEnte')} — {p.get('respEnteCargo')}" if p.get("respEnteCargo") else p.get("respEnte")) if p.get("respEnte") else ""
     subs = {
         "[PREENCHER: nome do RPPS]": p.get("rppsNome"),
         "[PREENCHER: nome do ente]": p.get("enteNome"),
         "[PREENCHER: CNPJ do RPPS]": p.get("rppsCnpj"),
         "[PREENCHER: CNPJ do ente]": p.get("enteCnpj"),
         "[PREENCHER: município/UF]": muni,
+        # Tokens presentes nos modelos/*.md que o perfil já resolve (espelha app.js):
+        "[PREENCHER: nome e cargo do representante legal da Unidade Gestora]": resp_ug,
+        "[PREENCHER: nome e cargo do representante legal do ente]": resp_ente,
+        "[PREENCHER: nome e cargo do presidente do Conselho Deliberativo]": p.get("presConselhoDelib"),
+        "[PREENCHER: ano]": str(datetime.now().year),
     }
     for tok, val in subs.items():
         if val:

@@ -14,6 +14,7 @@
       enteNome: "", uf: "SP", municipio: "", enteCnpj: "",
       rppsNome: "", rppsCnpj: "", respEnte: "", respEnteCargo: "Prefeito(a)",
       respUG: "", respUGCargo: "Diretor(a)-Presidente", site: "",
+      presConselhoDelib: "",
       ispNota: "", usaTransicao: false, dispensaComite: false, alvo: 1,
       // ciclo de vida da certificação (supervisão anual + renovação trienal)
       dataAdesao: "", dataCertificacao: "", nivelObtido: "", certificadora: "",
@@ -82,11 +83,28 @@
   // Uma ação dispensada (art.280) conta como satisfeita em qualquer nível.
   const nivelEfetivo = (id) => (store.perfil.dispensaComite && id === "2.7") ? 4 : nivelDe(id);
 
+  // Regra por dimensão (item 2.2.3): nos níveis I-III é preciso atingir ao menos
+  // 50% das ações de CADA dimensão (Controles Internos / Governança / Educação).
+  // No Nível IV o 100% das ações já cobre a exigência. Puro em (perfil, diag).
+  function dimsDoNivel(p, d, L) {
+    const nEf = (id) => (p.dispensaComite && id === "2.7") ? 4 : (d[id] || 0);
+    const dims = {};
+    for (const D of Object.keys(PG.dimensoes)) {
+      const total = PG.acoes.filter((a) => a.dim === D).length;
+      const tem = PG.acoes.filter((a) => a.dim === D && nEf(a.id) >= L).length;
+      const req = Math.ceil(total * 0.5);
+      dims[D] = { nome: PG.dimensoes[D], total, tem, req, ok: tem >= req };
+    }
+    const dimFalta = L < 4 ? Object.keys(dims).filter((D) => !dims[D].ok) : [];
+    return { dims, dimFalta };
+  }
   function avaliaNivel(L) {
     const countGeL = PG.acoes.filter((a) => nivelEfetivo(a.id) >= L).length;
     const limiar = limiarPara(L);
     const essFalta = essenciaisAtivas().filter((id) => nivelEfetivo(id) < L);
-    return { L, countGeL, limiar, contagemOk: countGeL >= limiar, essFalta, ok: countGeL >= limiar && essFalta.length === 0 };
+    const { dims, dimFalta } = dimsDoNivel(store.perfil, store.diag, L);
+    return { L, countGeL, limiar, contagemOk: countGeL >= limiar, essFalta, dims, dimFalta,
+      ok: countGeL >= limiar && essFalta.length === 0 && dimFalta.length === 0 };
   }
   function nivelCertificavel() {
     for (let L = 4; L >= 1; L--) if (avaliaNivel(L).ok) return L;
@@ -111,7 +129,8 @@
     const avalia = (L) => {
       const countGeL = PG.acoes.filter((a) => nEf(a.id) >= L).length;
       const essFalta = PG.essenciais.filter((id) => !(p.dispensaComite && id === "2.7") && nEf(id) < L);
-      return { countGeL, limiar: limiar(L), essFalta, ok: countGeL >= limiar(L) && essFalta.length === 0 };
+      const { dimFalta } = dimsDoNivel(p, d, L);
+      return { countGeL, limiar: limiar(L), essFalta, dimFalta, ok: countGeL >= limiar(L) && essFalta.length === 0 && dimFalta.length === 0 };
     };
     const certificavel = () => { for (let L = 4; L >= 1; L--) if (avalia(L).ok) return L; return 0; };
     return { nEf, avalia, certificavel };
@@ -226,6 +245,7 @@
             ${campo("rppsCnpj", "CNPJ da UG")}
             <div class="linha2">${campo("respEnte", "Responsável do ente")}${campo("respEnteCargo", "Cargo")}</div>
             <div class="linha2">${campo("respUG", "Responsável da UG")}${campo("respUGCargo", "Cargo")}</div>
+            ${campo("presConselhoDelib", "Presidente do Conselho Deliberativo")}
             ${campo("site", "Site do RPPS (URL)")}
             <div class="linha2">
               <label>Nota ISP (Gestão e Transparência)
@@ -263,7 +283,7 @@
             </label>
             <span class="tag ${lac.av.ok?"ok":"pend"}">${lac.av.ok?"Alvo atingido":`Faltam ${lac.pendentes.length} ação(ões)`}</span>
           </div>
-          <p class="sub">Para o Nível ${romano[alvo]}: ${lac.av.countGeL}/${lac.av.limiar} ações no nível${lac.av.essFalta.length?` · ${lac.av.essFalta.length} essencial(is) pendente(s)`:""}.</p>
+          <p class="sub">Para o Nível ${romano[alvo]}: ${lac.av.countGeL}/${lac.av.limiar} ações no nível${lac.av.essFalta.length?` · ${lac.av.essFalta.length} essencial(is) pendente(s)`:""}${lac.av.dimFalta&&lac.av.dimFalta.length?` · dimensão abaixo de 50%: ${lac.av.dimFalta.map((D)=>PG.dimensoes[D]).join(", ")}`:""}.</p>
           ${marco ? `<p class="marco urg-${marco.urgencia}">📅 <b>${marco.tipo}:</b> ${marco.data} ${marco.dias < 0 ? `— <b>vencido há ${-marco.dias} dia(s)</b>` : `(em ${marco.dias} dia(s))`}</p>` : ""}
           <p class="sub">🗂 Prontidão para auditoria: <b>${ip.pct}%</b> (${ip.prontas}/${ip.total} evidências prontas — aba Dossiê).</p>
           <div class="cta">
@@ -1048,14 +1068,18 @@ Responda ESTRITAMENTE no schema JSON solicitado.`;
     const el = $("#p-nivel");
     const nc = nivelCertificavel();
     let html = `<div class="topo-aba"><h2>Nível alcançável e regra de certificação</h2></div>
-      <div class="card"><p>Regra (item 2.2.3): a certificação é o <b>nível mais simples</b> dentre os atingidos — vale o maior nível <b>L</b> em que pelo menos o limiar de ações atinge L <b>e</b> todas as 13 ações essenciais atingem L. ${store.perfil.usaTransicao?'<b>Regra de transição aplicada</b> (nota ISP '+(store.perfil.ispNota||"—")+').':""}</p>
+      <div class="card"><p>Regra (item 2.2.3): a certificação é o <b>nível mais simples</b> dentre os atingidos — vale o maior nível <b>L</b> em que pelo menos o limiar de ações atinge L, todas as 13 ações essenciais atingem L <b>e</b>, nos níveis I-III, cada dimensão (Controles Internos, Governança, Educação) tem ao menos <b>50%</b> de suas ações em L. ${store.perfil.usaTransicao?'<b>Regra de transição aplicada</b> (nota ISP '+(store.perfil.ispNota||"—")+').':""}</p>
       <p class="destaque-linha">Resultado: <span class="gauge-mini n${nc}">${nc?"Nível "+romano[nc]:"Não certificável"}</span></p></div>`;
     for (let L = 1; L <= 4; L++) {
       const av = avaliaNivel(L);
       const lac = lacunasPara(L);
+      const dimTxt = L < 4
+        ? `<p class="sub">Por dimensão (mín. 50%): ${Object.keys(av.dims).map((D)=>`${av.dims[D].nome} ${av.dims[D].tem}/${av.dims[D].total} <span class="tag ${av.dims[D].ok?"ok":"pend"}">${av.dims[D].ok?"ok":"&lt;50%"}</span>`).join(" · ")}</p>`
+        : "";
       html += `<details class="niv-det" ${L===Math.max(1,nc+1)?"open":""}>
-        <summary><b>Nível ${romano[L]}</b> — ${av.countGeL}/${av.limiar} ações · ${av.essFalta.length} essencial(is) pendente(s)
+        <summary><b>Nível ${romano[L]}</b> — ${av.countGeL}/${av.limiar} ações · ${av.essFalta.length} essencial(is) pendente(s)${av.dimFalta&&av.dimFalta.length?` · ${av.dimFalta.length} dimensão(ões) &lt;50%`:""}
           <span class="tag ${av.ok?"ok":"pend"}">${av.ok?"atingível":"pendente"}</span></summary>
+        ${dimTxt}
         ${lac.pendentes.length===0?'<p class="sub">Todas as ações já atingem este nível. ✅</p>':
           `<table class="tbl"><thead><tr><th>Ação</th><th>Atual</th><th>Falta para o Nível ${romano[L]}</th></tr></thead><tbody>
           ${lac.pendentes.map((x)=>`<tr class="${PG.essenciais.includes(x.acao.id)?"is-ess":""}">
@@ -1323,12 +1347,19 @@ Produza apenas o documento, sem comentários fora dele.`;
   // perfil, quando preenchidos. Os demais [PREENCHER] permanecem para o usuário.
   function preencherPerfil(md) {
     const p = store.perfil || {};
+    const respUG = p.respUG ? `${p.respUG}${p.respUGCargo ? " — " + p.respUGCargo : ""}` : "";
+    const respEnte = p.respEnte ? `${p.respEnte}${p.respEnteCargo ? " — " + p.respEnteCargo : ""}` : "";
     const mapa = [
       ["[PREENCHER: nome do RPPS]", p.rppsNome],
       ["[PREENCHER: nome do ente]", p.enteNome],
       ["[PREENCHER: CNPJ do RPPS]", p.rppsCnpj],
       ["[PREENCHER: CNPJ do ente]", p.enteCnpj],
       ["[PREENCHER: município/UF]", (p.municipio && p.uf) ? `${p.municipio}/${p.uf}` : (p.municipio || "")],
+      // Tokens presentes nos modelos/*.md que o perfil já resolve:
+      ["[PREENCHER: nome e cargo do representante legal da Unidade Gestora]", respUG],
+      ["[PREENCHER: nome e cargo do representante legal do ente]", respEnte],
+      ["[PREENCHER: nome e cargo do presidente do Conselho Deliberativo]", p.presConselhoDelib],
+      ["[PREENCHER: ano]", String(new Date().getFullYear())],
     ];
     let out = md;
     mapa.forEach(([tok, val]) => { if (val) out = out.split(tok).join(val); });
