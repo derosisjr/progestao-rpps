@@ -214,3 +214,67 @@ html[data-tema="escuro"] .row-pend td { background: rgba(181,73,10,.14); }
 
 /* Artefatos — nota da IA */
 .art-nota { font-size: .8rem; color: var(--muted); margin-bottom: 6px; min-height: 1.2em; }
+
+/* Painel da Carteira (2+ clientes) */
+.carteira { border-color: var(--gold); }
+.carteira-tbl tr[data-cli] { cursor: pointer; }
+.carteira-tbl tr[data-cli]:hover td { background: rgba(201,168,76,.08); }
+.carteira-tbl tr.cli-ativo td { background: rgba(201,168,76,.12); font-weight: 600; }
+.marco-mini { font-size: .78rem; }
+
+/* Ciclo de vida — próximo marco e urgência */
+.marco { background: var(--paper); border-left: 3px solid var(--gold); border-radius: 8px; padding: 8px 12px; font-size: .88rem; }
+.urg-ok { color: var(--ink); }
+.urg-media { color: var(--gold); font-weight: 600; }
+.urg-alta, .urg-vencido { color: var(--pend); font-weight: 700; }
+.marco.urg-alta, .marco.urg-vencido { border-left-color: var(--pend); }
+.perfil-sub { margin: 14px 0 4px; font-size: .88rem; color: var(--muted); border-bottom: 1px solid var(--line); padding-bottom: 3px; }
+
+/* Aviso de backup */
+.aviso-backup { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; background: #fbe6d3; color: #7a3607;
+  border: 1px solid var(--pend); border-radius: 10px; padding: 9px 14px; margin-bottom: 12px; font-size: .86rem; }
+html[data-tema="escuro"] .aviso-backup { background: #3a2712; color: #fbbf77; }
+
+/* Revisão de sugestões da IA */
+.sug-panel { border-color: #6ea8fe; }
+.sug-topo { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+.sug-item { border-top: 1px solid var(--line); padding: 9px 0; }
+.sug-cab { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: .9rem; }
+.sug-cab b { color: var(--gold); }
+.sug-diff { font-weight: 800; background: var(--paper-2); padding: 2px 9px; border-radius: 10px; font-size: .8rem; }
+.sug-just { font-size: .83rem; color: var(--muted); margin: 4px 0; }
+.sug-botoes { display: flex; gap: 6px; margin-top: 4px; }
+
+/* Busca/filtro das 24 ações */
+.filtro-bar { display: flex; gap: 8px; flex-wrap: wrap; margin: 10px 0 4px; }
+.filtro-bar input, .filtro-bar select { background: var(--card); color: var(--ink); border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; font-size: .88rem; }
+.filtro-bar input { flex: 1; min-width: 200px; }
+
+/* Prontidão para auditoria */
+.prontidao { display: flex; align-items: center; gap: 14px; background: var(--card); border: 1px solid var(--gold); border-radius: 12px; padding: 12px 16px; margin: 10px 0; }
+.prontidao-num { font-size: 1.8rem; font-weight: 800; color: var(--gold); min-width: 74px; text-align: center; }
+.prontidao > div { flex: 1; }
+.prontidao .track { margin-top: 5px; } .prontidao .track i { background: var(--gold); }
+.dossie-tbl .evid { list-style: none; padding-left: 0; }
+.dossie-tbl .evid li { display: flex; gap: 6px; align-items: flex-start; }
+.ev-btn { min-width: 34px; border: 1px solid var(--line); background: var(--paper); color: var(--muted); border-radius: 6px; cursor: pointer; font-size: .72rem; padding: 2px 5px; }
+.ev-btn:hover { border-color: var(--gold); }
+li.ev-ok .ev-btn { background: var(--ok); border-color: var(--ok); color: #fff; }
+li.ev-na .ev-btn { background: var(--paper-2); }
+li.ev-na span { text-decoration: line-through; color: var(--muted); }
+
+/* Agenda de conformidade */
+.ag-linha { display: grid; grid-template-columns: 300px 1fr; gap: 10px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); }
+@media (max-width: 820px) { .ag-linha { grid-template-columns: 1fr; } }
+.ag-linha:last-child { border-bottom: 0; }
+.ag-nome { font-size: .88rem; } .ag-nome small { display: block; }
+.ag-cels { display: flex; gap: 4px; flex-wrap: wrap; }
+.ag-cel { border: 1px solid var(--line); background: var(--paper); color: var(--muted); border-radius: 6px; cursor: pointer; font-size: .76rem; padding: 4px 8px; }
+.ag-cel:hover { border-color: var(--gold); }
+.ag-cel.feito { background: var(--ok); border-color: var(--ok); color: #fff; }
+html[data-tema="escuro"] .ag-cel.feito { color: var(--navy); }
+.ag-prog { font-size: .86rem; color: var(--muted); }
+
+/* Identidade da assessoria (Ferramentas) */
+.ferr-ass { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
+@media (max-width: 820px) { .ferr-ass { grid-template-columns: 1fr; } }

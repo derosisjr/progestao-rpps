@@ -15,6 +15,9 @@
       rppsNome: "", rppsCnpj: "", respEnte: "", respEnteCargo: "Prefeito(a)",
       respUG: "", respUGCargo: "Diretor(a)-Presidente", site: "",
       ispNota: "", usaTransicao: false, dispensaComite: false, alvo: 1,
+      // ciclo de vida da certificação (supervisão anual + renovação trienal)
+      dataAdesao: "", dataCertificacao: "", nivelObtido: "", certificadora: "",
+      carteiraValor: "",
     };
   }
   function lerLS(k, def) { try { const v = JSON.parse(localStorage.getItem(k) || "null"); return v === null ? def : v; } catch (e) { return def; } }
@@ -36,6 +39,7 @@
   }
   carregarCliente();
   function salvar() {
+    store.diag._ts = Date.now(); // carimbo p/ Carteira e aviso de backup
     localStorage.setItem("pg_perfil::" + ATIVO, JSON.stringify(store.perfil));
     localStorage.setItem("pg_diag::" + ATIVO, JSON.stringify(store.diag));
   }
@@ -98,6 +102,71 @@
     if (a.uniforme) return a.niveis.I;
     return a.niveis[romano[L]] || a.niveis.I;
   }
+  // Motor parametrizado — mesmo cálculo do motor acima, mas para qualquer
+  // (perfil, diag), permitindo à Carteira avaliar clientes não-ativos.
+  function motorDe(p, d) {
+    const nEf = (id) => (p.dispensaComite && id === "2.7") ? 4 : (d[id] || 0);
+    const limiar = (L) => (p.usaTransicao && (p.ispNota === "A" || p.ispNota === "B"))
+      ? PG.transicao[p.ispNota][romano[L]] : PG.limiares[romano[L]];
+    const avalia = (L) => {
+      const countGeL = PG.acoes.filter((a) => nEf(a.id) >= L).length;
+      const essFalta = PG.essenciais.filter((id) => !(p.dispensaComite && id === "2.7") && nEf(id) < L);
+      return { countGeL, limiar: limiar(L), essFalta, ok: countGeL >= limiar(L) && essFalta.length === 0 };
+    };
+    const certificavel = () => { for (let L = 4; L >= 1; L--) if (avalia(L).ok) return L; return 0; };
+    return { nEf, avalia, certificavel };
+  }
+
+  // ── Ciclo de vida da certificação ─────────────────────────────────────────────
+  // Marcos derivados das datas do perfil: auditoria de supervisão nos 2 anos
+  // seguintes à certificação, renovação trienal (iniciar ≥90 dias antes) e, sem
+  // certificação, o prazo de 3 anos do Termo de Adesão.
+  function proximoMarco(p) {
+    const hoje = new Date(); hoje.setHours(0, 0, 0, 0);
+    const addAnos = (iso, n) => { const d = new Date(iso + "T00:00:00"); d.setFullYear(d.getFullYear() + n); return d; };
+    const dias = (d) => Math.round((d - hoje) / 86400000);
+    const monta = (t, d, urgAlta) => {
+      const dd = dias(d);
+      return { tipo: t, data: d.toLocaleDateString("pt-BR"), dias: dd,
+        urgencia: dd < 0 ? "vencido" : (dd <= urgAlta ? "alta" : (dd <= urgAlta * 2 ? "media" : "ok")) };
+    };
+    if (p.dataCertificacao) {
+      const cands = [
+        { d: addAnos(p.dataCertificacao, 1), t: "Auditoria de supervisão (1º ano)" },
+        { d: addAnos(p.dataCertificacao, 2), t: "Auditoria de supervisão (2º ano)" },
+        { d: addAnos(p.dataCertificacao, 3), t: "Renovação da certificação (iniciar ≥90 dias antes)" },
+      ];
+      const m = cands.find((c) => dias(c.d) >= 0) || cands[cands.length - 1];
+      return monta(m.t, m.d, 90);
+    }
+    if (p.dataAdesao) return monta("Prazo para certificar (3 anos da adesão)", addAnos(p.dataAdesao, 3), 180);
+    return null;
+  }
+
+  // ── Helpers de valor (carteira / CMN 5.272) ───────────────────────────────────
+  function numBr(s) {
+    s = String(s == null ? "" : s).trim().replace(/[R$\s]/g, "");
+    if (!s) return 0;
+    if (s.indexOf(",") >= 0) s = s.replace(/\./g, "").replace(",", ".");
+    else if (/^\d{1,3}(\.\d{3})+$/.test(s)) s = s.replace(/\./g, "");
+    return parseFloat(s) || 0;
+  }
+  const fmtBRL = (v) => v.toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
+
+  // ── Índice de prontidão para auditoria (checklist de evidências `_ev_`) ──────
+  function indiceProntidao() {
+    let prontas = 0, total = 0;
+    PG.acoes.forEach((a) => {
+      if (store.perfil.dispensaComite && a.id === "2.7") return;
+      (PG.evidencias_auditoria[a.id] || []).forEach((e, i) => {
+        const st = store.diag["_ev_" + a.id + "_" + i] || "";
+        if (st === "na") return;
+        total++;
+        if (st === "ok") prontas++;
+      });
+    });
+    return { prontas, total, pct: total ? Math.round(prontas / total * 100) : 0 };
+  }
 
   // ── Navegação por abas ────────────────────────────────────────────────────────
   function irPara(hash) {
@@ -127,7 +196,9 @@
     const rota = rotaRecomendada();
     const el = $("#p-painel");
     const passoDiag = respondidas === 0 ? 0 : (respondidas < PG.totalAcoes ? 1 : 2);
-    el.innerHTML = `
+    const marco = proximoMarco(p);
+    const ip = indiceProntidao();
+    el.innerHTML = htmlBackupAviso() + htmlCarteira() + `
       <section class="fluxo card">
         <h2>Como certificar em 4 passos</h2>
         <div class="passos">
@@ -164,6 +235,21 @@
               <label class="chkline"><input type="checkbox" data-perfil="usaTransicao"> Aplicar regra de transição (2.2.3.1)</label>
             </div>
             <label class="chkline"><input type="checkbox" data-perfil="dispensaComite"> Dispensado do Comitê de Investimentos (art. 280)</label>
+            <h3 class="perfil-sub">Ciclo da certificação</h3>
+            <div class="linha2">
+              <label>Data de adesão (Termo)<input type="date" data-perfil="dataAdesao"></label>
+              <label>Data da certificação<input type="date" data-perfil="dataCertificacao"></label>
+            </div>
+            <div class="linha2">
+              <label>Nível obtido
+                <select data-perfil="nivelObtido">
+                  <option value="">— (não certificado)</option>
+                  ${[1,2,3,4].map((L)=>`<option value="${L}">Nível ${romano[L]}</option>`).join("")}
+                </select></label>
+              ${campo("certificadora", "Entidade certificadora")}
+            </div>
+            <label>Carteira de investimentos (R$) — habilita o cálculo CMN 5.272 no Relatório Executivo
+              <input data-perfil="carteiraValor" type="text" placeholder="ex.: 150.000.000"></label>
           </div>
         </section>
         <section class="card destaque">
@@ -178,6 +264,8 @@
             <span class="tag ${lac.av.ok?"ok":"pend"}">${lac.av.ok?"Alvo atingido":`Faltam ${lac.pendentes.length} ação(ões)`}</span>
           </div>
           <p class="sub">Para o Nível ${romano[alvo]}: ${lac.av.countGeL}/${lac.av.limiar} ações no nível${lac.av.essFalta.length?` · ${lac.av.essFalta.length} essencial(is) pendente(s)`:""}.</p>
+          ${marco ? `<p class="marco urg-${marco.urgencia}">📅 <b>${marco.tipo}:</b> ${marco.data} ${marco.dias < 0 ? `— <b>vencido há ${-marco.dias} dia(s)</b>` : `(em ${marco.dias} dia(s))`}</p>` : ""}
+          <p class="sub">🗂 Prontidão para auditoria: <b>${ip.pct}%</b> (${ip.prontas}/${ip.total} evidências prontas — aba Dossiê).</p>
           <div class="cta">
             <button class="btn primario" id="btn-assist">🧭 Assistente de diagnóstico</button>
             <button class="btn" onclick="location.hash='plano'">Ver Plano de Trabalho</button>
@@ -194,8 +282,16 @@
           <div class="ferr-btns">
             <button class="btn" id="btn-exp-diag">⬇ Exportar diagnóstico (.json)</button>
             <label class="btn import-lbl">📥 Importar diagnóstico<input type="file" id="imp-diag" accept=".json" hidden></label>
-            <small>O .json exportado alimenta o <code>gerador.py --diagnostico</code> e leva os dados a outra máquina.</small>
+            <button class="btn" id="btn-exp-tudo">💾 Exportar tudo (backup)</button>
+            <label class="btn import-lbl">📥 Importar tudo<input type="file" id="imp-tudo" accept=".json" hidden></label>
+            <small>O .json exportado alimenta o <code>gerador.py --diagnostico</code> e leva os dados a outra máquina. "Exportar tudo" salva todos os RPPS da carteira num único backup.</small>
           </div>
+        </div>
+        <div class="ferr-ass">
+          <label>Assessoria — nome (sai no cabeçalho dos documentos gerados)
+            <input id="inp-ass-nome" value="${esc((lerLS("pg_assessoria", {}) || {}).nome || "")}" placeholder="ex.: XYZ Consultoria Previdenciária"></label>
+          <label>Assessoria — contato
+            <input id="inp-ass-contato" value="${esc((lerLS("pg_assessoria", {}) || {}).contato || "")}" placeholder="ex.: contato@xyz.com.br · (13) 99999-0000"></label>
         </div>
       </section>`;
     // liga inputs
@@ -210,8 +306,25 @@
     $("#btn-assist").onclick = abrirAssistente;
     $("#btn-relexec").onclick = () => baixarDoc("relatorio-executivo-progestao", gerarRelatorioExec(), "Relatório Executivo — Pró-Gestão RPPS");
     $("#inp-apikey").onchange = (e) => { localStorage.setItem("pg_apikey", e.target.value.trim()); toast("Chave salva neste navegador."); };
-    $("#btn-exp-diag").onclick = () => baixar("diagnostico-" + (store.perfil.rppsNome || "rpps").toLowerCase().replace(/\W+/g, "-") + ".json",
-      JSON.stringify({ perfil: store.perfil, diag: store.diag }, null, 2), "application/json");
+    $("#btn-exp-diag").onclick = () => {
+      baixar("diagnostico-" + (store.perfil.rppsNome || "rpps").toLowerCase().replace(/\W+/g, "-") + ".json",
+        JSON.stringify({ perfil: store.perfil, diag: store.diag, assessoria: lerLS("pg_assessoria", {}) }, null, 2), "application/json");
+      localStorage.setItem("pg_ultimo_export", String(Date.now()));
+      renderPainel();
+    };
+    if ($("#btn-exp-tudo")) $("#btn-exp-tudo").onclick = exportarTudo;
+    if ($("#imp-tudo")) $("#imp-tudo").onchange = (e) => importarTudo(e.target.files[0]);
+    if ($("#btn-backup-agora")) $("#btn-backup-agora").onclick = exportarTudo;
+    ["nome", "contato"].forEach((k) => {
+      const inp = $("#inp-ass-" + k); if (!inp) return;
+      inp.onchange = () => {
+        const a = lerLS("pg_assessoria", {}) || {};
+        a[k] = inp.value.trim();
+        localStorage.setItem("pg_assessoria", JSON.stringify(a));
+        toast("Dados da assessoria salvos.");
+      };
+    });
+    $$("[data-cli]", el).forEach((tr) => tr.onclick = () => trocarCliente(tr.dataset.cli));
     $("#imp-diag").onchange = (e) => {
       const f = e.target.files[0]; if (!f) return;
       const fr = new FileReader();
@@ -225,6 +338,75 @@
     };
   }
 
+  // ── Painel da Carteira (visão da assessoria: todos os RPPS de uma vez) ───────
+  function htmlCarteira() {
+    if (CLIENTES.length < 2) return "";
+    const linhas = CLIENTES.map((id) => {
+      const p = Object.assign(perfilPadrao(), lerLS("pg_perfil::" + id, {}));
+      const d = lerLS("pg_diag::" + id, {});
+      const m = motorDe(p, d);
+      const nc = m.certificavel();
+      const alvo = p.alvo || 1;
+      const av = m.avalia(alvo);
+      const pend = PG.acoes.filter((a) => m.nEf(a.id) < alvo);
+      const concl = pend.filter((x) => (d["_s_" + x.id] || "") === "Concluído").length;
+      const marco = proximoMarco(p);
+      const ts = d._ts ? Math.round((Date.now() - d._ts) / 86400000) : null;
+      return `<tr data-cli="${id}" class="${id === ATIVO ? "cli-ativo" : ""}" title="Clique para ativar este RPPS">
+        <td><b>${esc(p.rppsNome || p.municipio || nomeCliente(id))}</b>${id === ATIVO ? ' <span class="tag ok">ativo</span>' : ""}</td>
+        <td><span class="gauge-mini n${nc}">${nc ? "Nível " + romano[nc] : "—"}</span></td>
+        <td>Nível ${romano[alvo]}</td>
+        <td>${av.essFalta.length ? `<span class="tag pend">${av.essFalta.length} ⭐</span>` : '<span class="tag ok">ok</span>'}</td>
+        <td>${pend.length ? `${concl}/${pend.length} tarefas` : '<span class="tag ok">sem pendências</span>'}</td>
+        <td>${marco ? `<span class="marco-mini urg-${marco.urgencia}">${marco.data}</span><br><small>${esc(marco.tipo)}</small>` : "<small>informe as datas no perfil</small>"}</td>
+        <td><small>${ts === null ? "—" : (ts === 0 ? "hoje" : "há " + ts + " d")}</small></td></tr>`;
+    }).join("");
+    return `<section class="card carteira">
+      <h2>📇 Carteira da assessoria <small>(${CLIENTES.length} RPPS — clique numa linha para trocar de cliente)</small></h2>
+      <table class="tbl carteira-tbl"><thead><tr>
+        <th>RPPS</th><th>Certificável hoje</th><th>Alvo</th><th>Essenciais</th><th>Plano concluído</th><th>Próximo marco</th><th>Atualizado</th>
+      </tr></thead><tbody>${linhas}</tbody></table></section>`;
+  }
+
+  // ── Aviso de backup (localStorage é frágil — incentivar o export periódico) ──
+  function htmlBackupAviso() {
+    const ult = +(localStorage.getItem("pg_ultimo_export") || 0);
+    let maxTs = 0;
+    CLIENTES.forEach((id) => { const d = lerLS("pg_diag::" + id, {}); if (d._ts && d._ts > maxTs) maxTs = d._ts; });
+    if (!maxTs || maxTs <= ult) return "";
+    if (ult && (Date.now() - ult) < 7 * 86400000) return "";
+    return `<div class="aviso-backup">💾 Há alterações não exportadas${ult ? ` (último backup há ${Math.round((Date.now() - ult) / 86400000)} dias)` : " (nenhum backup feito ainda)"} — os dados vivem só neste navegador.
+      <button class="btn mini" id="btn-backup-agora">Exportar tudo agora</button></div>`;
+  }
+  function exportarTudo() {
+    const t = { app: "progestao-rpps", exportadoEm: new Date().toISOString(), assessoria: lerLS("pg_assessoria", {}), clientes: {} };
+    CLIENTES.forEach((id) => { t.clientes[id] = { perfil: lerLS("pg_perfil::" + id, {}), diag: lerLS("pg_diag::" + id, {}) }; });
+    baixar("progestao-backup-" + new Date().toISOString().slice(0, 10) + ".json", JSON.stringify(t, null, 2), "application/json");
+    localStorage.setItem("pg_ultimo_export", String(Date.now()));
+    renderPainel();
+    toast("Backup completo exportado (" + CLIENTES.length + " RPPS).");
+  }
+  function importarTudo(file) {
+    if (!file) return;
+    const fr = new FileReader();
+    fr.onload = () => {
+      let d; try { d = JSON.parse(fr.result); } catch (e) { return alert("JSON inválido."); }
+      if (!d || !d.clientes || typeof d.clientes !== "object")
+        return alert("Este arquivo não é um backup completo do app (para um RPPS único, use Importar diagnóstico).");
+      if (!confirm("Importar o backup vai acrescentar/sobrescrever os RPPS do arquivo neste navegador. Continuar?")) return;
+      Object.entries(d.clientes).forEach(([id, c]) => {
+        if (CLIENTES.indexOf(id) < 0) CLIENTES.push(id);
+        localStorage.setItem("pg_perfil::" + id, JSON.stringify((c && c.perfil) || {}));
+        localStorage.setItem("pg_diag::" + id, JSON.stringify((c && c.diag) || {}));
+      });
+      localStorage.setItem("pg_clientes", JSON.stringify(CLIENTES));
+      if (d.assessoria) localStorage.setItem("pg_assessoria", JSON.stringify(d.assessoria));
+      carregarCliente(); renderTudo(); renderClientes();
+      toast("Backup importado (" + Object.keys(d.clientes).length + " RPPS).");
+    };
+    fr.readAsText(file);
+  }
+
   // ── Relatório executivo (determinístico, para entregar ao gestor/prefeito) ───
   function gerarRelatorioExec() {
     const p = store.perfil;
@@ -234,11 +416,13 @@
     const lac = lacunasPara(alvo);
     const transpOk = PG.transparencia.filter((t) => store.diag["_tr_" + t.k]).length;
     const hoje = new Date().toLocaleDateString("pt-BR");
+    const ass = lerLS("pg_assessoria", {}) || {};
     const pendOrd = lac.pendentes.slice().sort((a, b) =>
       (PG.essenciais.includes(b.acao.id) ? 1 : 0) - (PG.essenciais.includes(a.acao.id) ? 1 : 0));
     let md = `# Relatório Executivo — Certificação Pró-Gestão RPPS\n\n` +
       `**RPPS:** ${p.rppsNome || "[RPPS]"} · **Ente:** ${p.enteNome || "[ENTE]"} — ${p.municipio || ""}/${p.uf}\n` +
-      `**Data:** ${hoje} · **Base:** Manual do Pró-Gestão RPPS v${PG.versao}\n\n` +
+      `**Data:** ${hoje} · **Base:** Manual do Pró-Gestão RPPS v${PG.versao}\n` +
+      (ass.nome ? `**Elaborado por:** ${ass.nome}${ass.contato ? " — " + ass.contato : ""}\n` : "") + `\n` +
       `## Situação atual\n` +
       `- **Nível certificável hoje:** ${nc ? "Nível " + romano[nc] : "Não certificável"}\n` +
       `- Ações com algum nível atingido: **${PG.acoes.filter((a) => nivelEfetivo(a.id) > 0).length}/${PG.totalAcoes}**\n` +
@@ -247,8 +431,28 @@
       (rota.prox
         ? `Buscar o **Nível ${romano[alvo]}**: faltam **${lac.pendentes.length}** ação(ões)` +
           (lac.av.essFalta.length ? `, das quais **${lac.av.essFalta.length}** essenciais (bloqueiam qualquer nível)` : "") + `.\n\n`
-        : `O RPPS atinge o Nível IV — manter monitoramento para a renovação trienal.\n\n`) +
-      `## O que falta (prioridades)\n| Ação | Essencial | Situação | Providência |\n|---|---|---|---|\n`;
+        : `O RPPS atinge o Nível IV — manter monitoramento para a renovação trienal.\n\n`);
+    // O que a certificação destrava nos investimentos (Resolução CMN 5.272/2025)
+    const cart = numBr(p.carteiraValor);
+    if (cart > 0) {
+      const nivCert = +p.nivelObtido || 0;
+      const lim = (N) => (N ? PG.cmn5272.porNivel[N] : PG.cmn5272.semCertificacao);
+      const pctTx = (v) => Math.round(v * 100) + "%";
+      md += `## O que a certificação destrava (Resolução CMN 5.272/2025)\n\n` +
+        `${PG.cmn5272.descricao} — carteira informada: **${fmtBRL(cart)}**.\n\n` +
+        `| Situação | Limite CMN | Teto em R$ |\n|---|---|---|\n` +
+        `| Sem certificação | ${pctTx(PG.cmn5272.semCertificacao)} | ${fmtBRL(cart * PG.cmn5272.semCertificacao)}${nivCert === 0 ? " **(atual)**" : ""} |\n` +
+        [1, 2, 3, 4].map((N) =>
+          `| Nível ${romano[N]} | ${pctTx(PG.cmn5272.porNivel[N])} | ${fmtBRL(cart * PG.cmn5272.porNivel[N])}` +
+          `${nivCert === N ? " **(atual)**" : ""}${alvo === N ? " **(alvo)**" : ""} |`).join("\n") + "\n\n";
+      if (lim(alvo) > lim(nivCert)) {
+        const delta = cart * (lim(alvo) - lim(nivCert));
+        md += `**Certificando no Nível ${romano[alvo]}, o RPPS destrava ${fmtBRL(delta)} adicionais em capacidade de alocação ` +
+          `(${pctTx(lim(nivCert))} → ${pctTx(lim(alvo))} da carteira).**\n\n`;
+      }
+      md += `> Conferir os percentuais vigentes na Resolução CMN 5.272/2025 e na política de investimentos do RPPS.\n\n`;
+    }
+    md += `## O que falta (prioridades)\n| Ação | Essencial | Situação | Providência |\n|---|---|---|---|\n`;
     pendOrd.slice(0, 12).forEach((x) => {
       md += `| ${x.acao.id} ${x.acao.nome} | ${PG.essenciais.includes(x.acao.id) ? "⭐ sim" : "não"} | Nível ${romano[x.de]} | ${x.req} |\n`;
     });
@@ -596,7 +800,7 @@ Responda ESTRITAMENTE no schema JSON solicitado.`;
       analiseDocs.arquivos = []; // libera memória
       renderDiagnostico(); renderPainel();
       setStatus("");
-      toast(`Análise concluída: ${n} ações preenchidas. Revise as sugestões 🤖.`);
+      toast(`Análise concluída: ${n} sugestões geradas — revise e aceite no topo do Diagnóstico 🤖.`);
     } catch (e) {
       setStatus("");
       alert("Falha na análise: " + (e && e.message ? e.message : e) +
@@ -608,7 +812,7 @@ Responda ESTRITAMENTE no schema JSON solicitado.`;
   // ── Render: Diagnóstico ───────────────────────────────────────────────────────
   function renderDiagnostico() {
     const el = $("#p-diagnostico");
-    const temIA = PG.acoes.some((a) => store.diag["_j_" + a.id]);
+    const temIA = PG.acoes.some((a) => store.diag["_j_" + a.id] || store.diag["_sug_" + a.id]);
     const arqs = analiseDocs.arquivos;
     let html = `<div class="topo-aba"><h2>Diagnóstico das 24 ações</h2>
       <p class="sub">Preencha do jeito mais fácil: <b>suba os documentos do RPPS</b> (o app verifica a conformidade), ou responda o <b>Assistente</b> (sim/não), ou marque à mão.</p>
@@ -646,6 +850,21 @@ Responda ESTRITAMENTE no schema JSON solicitado.`;
         <span class="sub">O <code>analise.json</code> vem do <code>analisador.py</code> (útil p/ muitos PDFs e coleta automática de site).</span>
         ${temIA ? `<button class="btn mini" id="limpa-ia">limpar sugestões da IA</button>` : ""}
       </div></div>`;
+    html += htmlSugestoes();
+    html += `<div class="filtro-bar">
+      <input id="filtro-q" type="search" placeholder="🔎 Buscar ação… (ex.: ouvidoria, comitê)" value="${esc(filtroDiag.q)}">
+      <select id="filtro-dim">
+        <option value="">Todas as dimensões</option>
+        ${Object.entries(PG.dimensoes).map(([k, n]) => `<option value="${k}" ${filtroDiag.dim === k ? "selected" : ""}>${n}</option>`).join("")}
+      </select>
+      <select id="filtro-st">
+        <option value="">Todas as ações</option>
+        <option value="ess" ${filtroDiag.st === "ess" ? "selected" : ""}>⭐ Essenciais</option>
+        <option value="pend" ${filtroDiag.st === "pend" ? "selected" : ""}>Pendentes p/ o alvo</option>
+        <option value="duv" ${filtroDiag.st === "duv" ? "selected" : ""}>🔶 A verificar</option>
+        <option value="sug" ${filtroDiag.st === "sug" ? "selected" : ""}>🤖 Com sugestão da IA</option>
+      </select>
+    </div>`;
     for (const [dk, dnome] of Object.entries(PG.dimensoes)) {
       const doDim = PG.acoes.filter((a) => a.dim === dk);
       html += `<h3 class="dim">${dnome} <small>(${doDim.length} ações)</small></h3>`;
@@ -654,11 +873,45 @@ Responda ESTRITAMENTE no schema JSON solicitado.`;
     el.innerHTML = html;
     $$(".acao", el).forEach(ligarCardAcao);
     ligarUploadDocs(el);
+    ligarSugestoes(el);
+    $("#filtro-q").oninput = (e) => { filtroDiag.q = e.target.value; aplicarFiltroDiag(); };
+    $("#filtro-dim").onchange = (e) => { filtroDiag.dim = e.target.value; aplicarFiltroDiag(); };
+    $("#filtro-st").onchange = (e) => { filtroDiag.st = e.target.value; aplicarFiltroDiag(); };
+    aplicarFiltroDiag();
     $("#btn-assist2").onclick = abrirAssistente;
     $("#imp-analise").onchange = (e) => importarAnalise(e.target.files[0]);
     if ($("#limpa-ia")) $("#limpa-ia").onclick = () => {
-      PG.acoes.forEach((a) => delete store.diag["_j_" + a.id]); salvar(); renderDiagnostico();
+      PG.acoes.forEach((a) => { delete store.diag["_j_" + a.id]; delete store.diag["_sug_" + a.id]; });
+      salvar(); renderDiagnostico();
     };
+  }
+  // ── Busca/filtro das 24 ações (estado sobrevive ao re-render) ────────────────
+  const filtroDiag = { q: "", dim: "", st: "" };
+  const semAcento = (s) => (s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  function aplicarFiltroDiag() {
+    const el = $("#p-diagnostico"); if (!el) return;
+    const q = semAcento(filtroDiag.q.trim());
+    const alvoL = store.perfil.alvo || 1;
+    $$(".acao", el).forEach((card) => {
+      const a = PG.acoes.find((x) => x.id === card.dataset.id);
+      let vis = true;
+      if (q) vis = semAcento(a.id + " " + a.nome + " " + a.resumo).indexOf(q) >= 0;
+      if (vis && filtroDiag.dim) vis = a.dim === filtroDiag.dim;
+      if (vis && filtroDiag.st === "ess") vis = PG.essenciais.includes(a.id);
+      else if (vis && filtroDiag.st === "pend") vis = nivelEfetivo(a.id) < alvoL;
+      else if (vis && filtroDiag.st === "duv") vis = !!store.diag["_duv_" + a.id];
+      else if (vis && filtroDiag.st === "sug") vis = !!store.diag["_sug_" + a.id];
+      card.hidden = !vis;
+    });
+    // esconde o título da dimensão quando todos os cards dela estão ocultos
+    $$("h3.dim", el).forEach((h) => {
+      let n = h.nextElementSibling, algum = false;
+      while (n && !(n.tagName === "H3" && n.classList.contains("dim"))) {
+        if (n.classList && n.classList.contains("acao") && !n.hidden) { algum = true; break; }
+        n = n.nextElementSibling;
+      }
+      h.hidden = !algum;
+    });
   }
   function importarAnalise(file) {
     if (!file) return;
@@ -667,19 +920,24 @@ Responda ESTRITAMENTE no schema JSON solicitado.`;
       let d; try { d = JSON.parse(fr.result); } catch (e) { return alert("JSON inválido."); }
       const n = aplicarAnalise(d);
       renderDiagnostico(); renderPainel();
-      toast(`Análise importada: ${n} ações pré-preenchidas. Revise cada uma.`);
+      toast(`Análise importada: ${n} sugestões pendentes — revise e aceite no topo do Diagnóstico.`);
     };
     fr.readAsText(file);
   }
-  // Aplica o resultado da análise (do arquivo .json ou da análise in-app) ao diagnóstico.
+  // Registra o resultado da análise como SUGESTÕES PENDENTES (`_sug_<id>`) —
+  // nada entra no diagnóstico sem o aceite do consultor (painel de revisão no
+  // topo da aba Diagnóstico). A transparência (checklist a-r) continua aplicada
+  // direto, por ser conferível na própria aba.
   function aplicarAnalise(d) {
     const acoes = (d && d.acoes) || [];
     let n = 0;
     acoes.forEach((x) => {
-      if (!x || !x.id) return;
-      if (typeof x.nivel_sugerido === "number") { store.diag[x.id] = x.nivel_sugerido; n++; }
-      store.diag["_j_" + x.id] = { confianca: x.confianca, justificativa: x.justificativa, evidencias: x.evidencias || [], lacunas: x.lacunas || [] };
-      delete store.diag["_duv_" + x.id];
+      if (!x || !x.id || typeof x.nivel_sugerido !== "number") return;
+      store.diag["_sug_" + x.id] = {
+        nivel: x.nivel_sugerido, confianca: x.confianca || "media",
+        justificativa: x.justificativa || "", evidencias: x.evidencias || [], lacunas: x.lacunas || [],
+      };
+      n++;
     });
     let tmap = (d && d._transparencia_map) || null;
     if (!tmap && d && Array.isArray(d.transparencia)) { // aceita o formato bruto (array item/publicado)
@@ -689,6 +947,62 @@ Responda ESTRITAMENTE no schema JSON solicitado.`;
     if (tmap) Object.keys(tmap).forEach((k) => store.diag["_tr_" + k] = !!tmap[k]);
     salvar();
     return n;
+  }
+  function aceitarSugestao(id) {
+    const s = store.diag["_sug_" + id]; if (!s) return;
+    store.diag[id] = s.nivel;
+    store.diag["_j_" + id] = { confianca: s.confianca, justificativa: s.justificativa, evidencias: s.evidencias, lacunas: s.lacunas };
+    if (s.confianca === "baixa") store.diag["_duv_" + id] = true; // 🔶 confirmar com documentos
+    else delete store.diag["_duv_" + id];
+    delete store.diag["_sug_" + id];
+  }
+  function htmlSugestoes() {
+    const sugs = PG.acoes.filter((a) => store.diag["_sug_" + a.id]);
+    if (!sugs.length) return "";
+    const nAlta = sugs.filter((a) => store.diag["_sug_" + a.id].confianca === "alta").length;
+    return `<section class="card sug-panel">
+      <h2>🤖 Sugestões da IA aguardando revisão <span class="tag pend">${sugs.length}</span></h2>
+      <p class="sub">Nada foi gravado no diagnóstico ainda — aceite ou rejeite cada sugestão. Ao aceitar, as de confiança baixa entram marcadas 🔶 verificar.</p>
+      <div class="cta">
+        <button class="btn primario" id="sug-ac-alta" ${nAlta ? "" : "disabled"}>✅ Aceitar as ${nAlta} de confiança alta</button>
+        <button class="btn" id="sug-ac-todas">Aceitar todas</button>
+        <button class="btn" id="sug-rej-todas">Descartar todas</button>
+      </div>
+      ${sugs.map((a) => {
+        const s = store.diag["_sug_" + a.id];
+        const atual = nivelDe(a.id);
+        return `<div class="sug-item">
+          <div class="sug-cab"><b>${a.id}</b> ${a.nome} ${PG.essenciais.includes(a.id) ? "⭐" : ""}
+            <span class="sug-diff">${romano[atual]} → <b>${romano[s.nivel]}</b></span>
+            <span class="ia-badge conf-${s.confianca}">confiança ${s.confianca === "media" ? "média" : s.confianca}</span></div>
+          <p class="sub">${esc(s.justificativa)}</p>
+          ${s.evidencias.length ? `<div class="ia-sub"><b>Evidências:</b> ${s.evidencias.map(esc).join(" · ")}</div>` : ""}
+          ${s.lacunas.length ? `<div class="ia-sub lac"><b>Lacunas:</b> ${s.lacunas.map(esc).join(" · ")}</div>` : ""}
+          <div class="cta">
+            <button class="btn mini primario" data-sug-ac="${a.id}">✅ Aceitar (Nível ${romano[s.nivel]})</button>
+            <button class="btn mini" data-sug-rej="${a.id}">✕ Rejeitar</button>
+          </div>
+        </div>`;
+      }).join("")}
+    </section>`;
+  }
+  function ligarSugestoes(el) {
+    const depois = (msg) => { salvar(); renderDiagnostico(); renderPainel(); if (msg) toast(msg); };
+    $$("[data-sug-ac]", el).forEach((b) => b.onclick = () => { aceitarSugestao(b.dataset.sugAc); depois(); });
+    $$("[data-sug-rej]", el).forEach((b) => b.onclick = () => { delete store.diag["_sug_" + b.dataset.sugRej]; depois(); });
+    if ($("#sug-ac-alta")) $("#sug-ac-alta").onclick = () => {
+      PG.acoes.forEach((a) => { const s = store.diag["_sug_" + a.id]; if (s && s.confianca === "alta") aceitarSugestao(a.id); });
+      depois("Sugestões de confiança alta aceitas.");
+    };
+    if ($("#sug-ac-todas")) $("#sug-ac-todas").onclick = () => {
+      PG.acoes.forEach((a) => { if (store.diag["_sug_" + a.id]) aceitarSugestao(a.id); });
+      depois("Todas as sugestões aceitas — as de confiança baixa ficaram 🔶 verificar.");
+    };
+    if ($("#sug-rej-todas")) $("#sug-rej-todas").onclick = () => {
+      if (!confirm("Descartar todas as sugestões da IA sem aplicar?")) return;
+      PG.acoes.forEach((a) => delete store.diag["_sug_" + a.id]);
+      depois("Sugestões descartadas.");
+    };
   }
   function cardAcao(a) {
     const ess = PG.essenciais.includes(a.id);
@@ -700,6 +1014,7 @@ Responda ESTRITAMENTE no schema JSON solicitado.`;
         <div class="tit"><b>${a.id}</b> ${a.nome} ${ess?'<span class="ess" title="Ação essencial">⭐</span>':""}
           ${disp?'<span class="badge-disp">dispensada (art. 280)</span>':""}
           ${ia?`<span class="ia-badge conf-${ia.confianca||"media"}" title="Sugestão da IA — revise">🤖 sugere ${romano[store.diag[a.id]||0]}</span>`:""}
+          ${store.diag["_sug_"+a.id]?`<span class="ia-badge conf-${store.diag["_sug_"+a.id].confianca||"media"}" title="Sugestão da IA aguardando revisão no topo da aba">🤖 sugestão ${romano[store.diag["_sug_"+a.id].nivel]} pendente</span>`:""}
           ${store.diag["_duv_"+a.id]?'<span class="ia-badge conf-baixa" title="Você respondeu \'não sei\' no Assistente — confirme com documentos">🔶 verificar</span>':""}</div>
         <div class="niv">
           ${[0,1,2,3,4].map((L)=>`<button class="pn ${nv===L?"sel":""}" data-n="${L}" ${disp?"disabled":""}>${romano[L]}</button>`).join("")}
@@ -1129,15 +1444,23 @@ Produza apenas o documento, sem comentários fora dele.`;
     return md;
   }
 
-  // ── Render: Dossiê de evidências ─────────────────────────────────────────────
+  // ── Render: Dossiê & Pré-auditoria ───────────────────────────────────────────
+  // Cada evidência tem estado próprio no diag (`_ev_<id>_<n>`: "" pendente, "ok"
+  // pronta, "na" não se aplica) — daí sai o Índice de Prontidão e o Relatório de
+  // Pré-Auditoria (simula a análise documental que a certificadora fará).
   function renderDossie() {
     const el = $("#p-dossie"); if (!el) return;
     const L = store.perfil.alvo || 1;
     const pend = PG.acoes.filter((a) => nivelEfetivo(a.id) < L).length;
-    el.innerHTML = `<div class="topo-aba"><h2>Dossiê de evidências — Nível ${romano[L]}</h2>
-      <p class="sub">O que a entidade certificadora vai pedir na auditoria, ação por ação. ${pend ? `<b>${pend}</b> ação(ões) ainda pendente(s) — os documentos podem ser gerados na aba Artefatos.` : "Todas as ações no nível — junte os anexos e agende a auditoria."}</p>
-      <div class="cta"><button class="btn primario" id="dossie-doc">⬇ Baixar dossiê (Word)</button>
-      <button class="btn" id="dossie-md">⬇ Baixar (.md)</button></div></div>` +
+    const ip = indiceProntidao();
+    el.innerHTML = `<div class="topo-aba"><h2>Dossiê &amp; Pré-auditoria — Nível ${romano[L]}</h2>
+      <p class="sub">O que a entidade certificadora vai pedir na auditoria, ação por ação. Marque cada evidência como <b>✔ pronta</b> ou <b>N.A.</b> (clique no botão da linha) — o índice abaixo mostra o quanto o RPPS está preparado. ${pend ? `<b>${pend}</b> ação(ões) ainda pendente(s) — os documentos podem ser gerados na aba Artefatos.` : "Todas as ações no nível — junte os anexos e agende a auditoria."}</p>
+      <div class="prontidao"><span class="prontidao-num">${ip.pct}%</span>
+        <div><b>Índice de Prontidão para Auditoria</b><br><small>${ip.prontas} de ${ip.total} evidências prontas (as N.A. não contam)</small>
+        <div class="track"><i style="width:${ip.pct}%"></i></div></div></div>
+      <div class="cta"><button class="btn primario" id="preaud-doc">⬇ Relatório de Pré-Auditoria (Word)</button>
+      <button class="btn" id="dossie-doc">⬇ Dossiê (Word)</button>
+      <button class="btn" id="dossie-md">⬇ Dossiê (.md)</button></div></div>` +
       Object.entries(PG.dimensoes).map(([dk, dn]) => {
         const doDim = PG.acoes.filter((a) => a.dim === dk);
         return `<h3 class="dim">${dn}</h3><table class="tbl dossie-tbl"><thead><tr>
@@ -1150,11 +1473,24 @@ Produza apenas o documento, sem comentários fora dele.`;
               <td>${romano[Math.min(at, 4)]}</td>
               <td><span class="tag ${ok ? "ok" : "pend"}">${ok ? "OK" : "pendente"}</span></td>
               <td>${a.artefato.titulo}</td>
-              <td><ul class="evid">${(PG.evidencias_auditoria[a.id] || []).map((e) => `<li>${e}</li>`).join("")}</ul></td>
+              <td><ul class="evid">${(PG.evidencias_auditoria[a.id] || []).map((e, i) => {
+                const st = disp ? "na" : (store.diag[`_ev_${a.id}_${i}`] || "");
+                return `<li class="ev-${st || "pend"}"><button class="ev-btn" data-ev="${a.id}|${i}" ${disp ? "disabled" : ""}
+                  title="Clique para alternar: pendente → pronta → não se aplica">${st === "ok" ? "✔" : st === "na" ? "N.A." : "○"}</button><span>${e}</span></li>`;
+              }).join("")}</ul></td>
               <td>${disp ? "" : `<button class="btn mini" data-art="${a.id}">minuta ▸</button>`}</td></tr>`;
           }).join("") + `</tbody></table>`;
       }).join("");
     $$("[data-art]", el).forEach((b) => b.onclick = () => { location.hash = "artefatos"; setTimeout(() => selecionarArtefato(b.dataset.art), 60); });
+    $$("[data-ev]", el).forEach((b) => b.onclick = () => {
+      const [id, i] = b.dataset.ev.split("|");
+      const k = `_ev_${id}_${i}`;
+      const atual = store.diag[k] || "";
+      const prox = atual === "" ? "ok" : atual === "ok" ? "na" : "";
+      if (prox) store.diag[k] = prox; else delete store.diag[k];
+      salvar(); renderDossie(); renderPainel();
+    });
+    $("#preaud-doc").onclick = () => baixarDoc("relatorio-pre-auditoria-progestao", gerarPreAuditoriaMd(), "Relatório de Pré-Auditoria — Pró-Gestão RPPS");
     $("#dossie-doc").onclick = () => baixarDoc("dossie-evidencias-progestao", gerarDossieMd(), "Dossiê de Evidências — Pró-Gestão RPPS");
     $("#dossie-md").onclick = () => baixar("dossie-evidencias.md", gerarDossieMd());
   }
@@ -1166,10 +1502,53 @@ Produza apenas o documento, sem comentários fora dele.`;
       `| Ação | Dimensão | Atual | Status | Documento | Evidências a anexar |\n|---|---|---|---|---|---|\n`;
     PG.acoes.forEach((a) => {
       const at = nivelEfetivo(a.id);
-      md += `| ${a.id} ${a.nome}${PG.essenciais.includes(a.id) ? " ⭐" : ""} | ${PG.dimensoes[a.dim]} | ${romano[Math.min(at, 4)]} | ${at >= L ? "OK" : "PENDENTE"} | ${a.artefato.titulo} | ${(PG.evidencias_auditoria[a.id] || []).join("; ")} |\n`;
+      const evs = (PG.evidencias_auditoria[a.id] || []).map((e, i) => {
+        const st = store.diag[`_ev_${a.id}_${i}`] || "";
+        return (st === "ok" ? "[x] " : st === "na" ? "[N.A.] " : "[ ] ") + e;
+      });
+      md += `| ${a.id} ${a.nome}${PG.essenciais.includes(a.id) ? " ⭐" : ""} | ${PG.dimensoes[a.dim]} | ${romano[Math.min(at, 4)]} | ${at >= L ? "OK" : "PENDENTE"} | ${a.artefato.titulo} | ${evs.join("; ")} |\n`;
     });
     md += `\n## Rol de Transparência (ação 2.8)\n` +
       PG.transparencia.map((t) => `- [${store.diag["_tr_" + t.k] ? "x" : " "}] ${t.k}) ${t.t}`).join("\n") + "\n";
+    return md;
+  }
+  // Relatório de Pré-Auditoria: espelha a análise documental da certificadora —
+  // por ação, nível declarado × alvo, evidências prontas/pendentes e o que falta.
+  function gerarPreAuditoriaMd() {
+    const L = store.perfil.alvo || 1;
+    const p = store.perfil;
+    const ip = indiceProntidao();
+    const ass = lerLS("pg_assessoria", {}) || {};
+    let md = `# Relatório de Pré-Auditoria — Pró-Gestão RPPS\n\n` +
+      `**RPPS:** ${p.rppsNome || "[RPPS]"} · **Ente:** ${p.enteNome || "[ENTE]"} — ${p.municipio || ""}/${p.uf}\n` +
+      `**Nível-alvo:** ${romano[L]} · **Data:** ${new Date().toLocaleDateString("pt-BR")}` +
+      (ass.nome ? `\n**Elaborado por:** ${ass.nome}${ass.contato ? " — " + ass.contato : ""}` : "") + "\n\n" +
+      `**Índice de Prontidão para Auditoria: ${ip.pct}%** (${ip.prontas} de ${ip.total} evidências prontas; itens N.A. excluídos do cálculo)\n\n` +
+      `Este relatório simula a análise documental que a entidade certificadora fará: para cada uma das 24 ações, ` +
+      `o nível declarado no diagnóstico, a situação frente ao nível-alvo e o checklist de evidências que o auditor pedirá.\n\n`;
+    Object.entries(PG.dimensoes).forEach(([dk, dn]) => {
+      md += `## ${dn}\n\n`;
+      PG.acoes.filter((a) => a.dim === dk).forEach((a) => {
+        const at = nivelEfetivo(a.id);
+        const disp = store.perfil.dispensaComite && a.id === "2.7";
+        const evs = PG.evidencias_auditoria[a.id] || [];
+        const pendN = disp ? 0 : evs.filter((e, i) => (store.diag[`_ev_${a.id}_${i}`] || "") === "").length;
+        md += `### ${a.id} ${a.nome}${PG.essenciais.includes(a.id) ? " ⭐ (essencial)" : ""}\n\n`;
+        if (disp) {
+          md += `- Dispensada — Comitê de Investimentos não obrigatório (art. 280 da Portaria MTP 1.467/2022).\n\n`;
+          return;
+        }
+        md += `- **Nível declarado:** ${romano[Math.min(at, 4)]} · **Situação p/ o alvo ${romano[L]}:** ${at >= L ? "OK" : "**PENDENTE**"}\n` +
+          `- **Documento-entregável:** ${a.artefato.titulo}\n` +
+          `- **Evidências** (${pendN ? `${pendN} pendente(s)` : "todas prontas ou N.A."}):\n` +
+          evs.map((e, i) => {
+            const st = store.diag[`_ev_${a.id}_${i}`] || "";
+            return `  - ${st === "ok" ? "[x]" : st === "na" ? "[N.A.]" : "[ ]"} ${e}`;
+          }).join("\n") + "\n\n";
+      });
+    });
+    md += `---\n\n*Documento de trabalho da assessoria — não substitui a auditoria oficial da entidade certificadora. ` +
+      `Confirme os requisitos vigentes no Manual do Pró-Gestão RPPS v4.1 e nas orientações da certificadora contratada.*\n`;
     return md;
   }
 
@@ -1242,10 +1621,12 @@ Produza apenas o documento, sem comentários fora dele.`;
     return html;
   }
   function baixarDoc(nomeBase, md, titulo) {
+    const ass = lerLS("pg_assessoria", {}) || {};
     const html = '<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word"><head><meta charset="utf-8">' +
       `<title>${esc(titulo || nomeBase)}</title>` +
       "<style>body{font-family:Calibri,Arial,sans-serif;font-size:11pt}h1,h2,h3,h4{font-family:Cambria,Georgia,serif}table{border-collapse:collapse}td,th{border:1pt solid #999;padding:4pt;font-size:10pt;vertical-align:top}th{background:#eee}</style></head><body>" +
       '<p style="color:#b5490a;font-size:9pt"><b>⚠ MINUTA GERADA PELO APP PRÓ-GESTÃO — revisar (inclusive juridicamente) e aprovar pelas instâncias competentes antes de uso oficial.</b></p>' +
+      (ass.nome ? `<p style="color:#5d6675;font-size:9pt">Elaborado por ${esc(ass.nome)}${ass.contato ? " — " + esc(ass.contato) : ""}</p>` : "") +
       mdParaHtml(md) + "</body></html>";
     baixar(nomeBase + ".doc", html, "application/msword");
   }
@@ -1254,16 +1635,96 @@ Produza apenas o documento, sem comentários fora dele.`;
     t.textContent = msg; t.classList.add("show"); setTimeout(() => t.classList.remove("show"), 1600);
   }
 
+  // ── Render: Agenda de conformidade recorrente ────────────────────────────────
+  // Obrigações anuais do RPPS derivadas do nível (PG.obrigacoes) com status por
+  // competência (`_ag_<ano>_<id>_<idx>`) — é o instrumento do serviço de
+  // manutenção pós-certificação que a assessoria vende como recorrente.
+  const COMPETENCIAS = {
+    mensal: ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"],
+    trimestral: ["1º tri", "2º tri", "3º tri", "4º tri"],
+    semestral: ["1º sem", "2º sem"],
+    anual: ["Ano"],
+  };
+  let agendaAno = new Date().getFullYear();
+  function obrigacoesDoNivel() {
+    const N = +store.perfil.nivelObtido || store.perfil.alvo || 1;
+    return { N, lista: PG.obrigacoes.filter((o) => o.per[N]) };
+  }
+  function renderAgenda() {
+    const el = $("#p-agenda"); if (!el) return;
+    const { N, lista } = obrigacoesDoNivel();
+    let feitas = 0, total = 0;
+    const linhas = lista.map((o) => {
+      const comps = COMPETENCIAS[o.per[N]] || ["Ano"];
+      total += comps.length;
+      const cels = comps.map((c, i) => {
+        const k = `_ag_${agendaAno}_${o.id}_${i}`;
+        const ok = !!store.diag[k];
+        if (ok) feitas++;
+        return `<button class="ag-cel ${ok ? "feito" : ""}" data-ag="${k}" title="${o.nome} — ${c}">${ok ? "✔ " : ""}${c}</button>`;
+      }).join("");
+      return `<div class="ag-linha"><div class="ag-nome"><b>${o.nome}</b><small>${o.ref} · ${o.per[N]}</small></div>
+        <div class="ag-cels">${cels}</div></div>`;
+    }).join("");
+    const pct = total ? Math.round((feitas / total) * 100) : 0;
+    el.innerHTML = `<div class="topo-aba"><h2>Agenda de conformidade — ${agendaAno}</h2>
+      <p class="sub">Obrigações recorrentes do RPPS no <b>Nível ${romano[N]}</b> (${+store.perfil.nivelObtido ? "nível certificado" : "nível-alvo"}), por competência. Marque o que já foi cumprido — é o roteiro do acompanhamento pós-certificação que a assessoria entrega ao cliente.</p>
+      <div class="cta">
+        <button class="btn mini" id="ag-ant">◀ ${agendaAno - 1}</button>
+        <span class="ag-prog"><b>${feitas}/${total}</b> competências cumpridas (${pct}%)</span>
+        <button class="btn mini" id="ag-prox">${agendaAno + 1} ▶</button>
+        <button class="btn" id="ag-md">⬇ Agenda (.md)</button>
+        <button class="btn" id="ag-csv">⬇ Agenda (.csv)</button>
+      </div></div>
+      <div class="agenda card">${linhas || "<p class='sub'>Nenhuma obrigação cadastrada para este nível.</p>"}</div>
+      <p class="sub">⚠ Periodicidades derivadas do Manual v4.1 e das normas correlatas — confirme os prazos oficiais vigentes (Cadprev, SPREV e certificadora) antes de usar como calendário legal.</p>`;
+    $$("[data-ag]", el).forEach((b) => b.onclick = () => {
+      const k = b.dataset.ag;
+      if (store.diag[k]) delete store.diag[k]; else store.diag[k] = true;
+      salvar(); renderAgenda();
+    });
+    $("#ag-ant").onclick = () => { agendaAno--; renderAgenda(); };
+    $("#ag-prox").onclick = () => { agendaAno++; renderAgenda(); };
+    $("#ag-md").onclick = () => baixar(`agenda-conformidade-${agendaAno}.md`, gerarAgendaMd(N));
+    $("#ag-csv").onclick = () => exportarAgendaCSV(N);
+  }
+  function gerarAgendaMd(N) {
+    const p = store.perfil;
+    const lista = PG.obrigacoes.filter((o) => o.per[N]);
+    let md = `# Agenda de Conformidade ${agendaAno} — Pró-Gestão RPPS (Nível ${romano[N]})\n\n` +
+      `**RPPS:** ${p.rppsNome || "[RPPS]"} · **Ente:** ${p.enteNome || "[ENTE]"} — ${p.municipio || ""}/${p.uf}\n\n` +
+      `| Obrigação | Referência | Periodicidade | Competências |\n|---|---|---|---|\n`;
+    lista.forEach((o) => {
+      const comps = COMPETENCIAS[o.per[N]] || ["Ano"];
+      const marcas = comps.map((c, i) => `${store.diag[`_ag_${agendaAno}_${o.id}_${i}`] ? "[x]" : "[ ]"} ${c}`).join(" · ");
+      md += `| ${o.nome} | ${o.ref} | ${o.per[N]} | ${marcas} |\n`;
+    });
+    md += `\n> Confirme os prazos oficiais vigentes (Cadprev, SPREV e certificadora) — este calendário é um roteiro de trabalho da assessoria.\n`;
+    return md;
+  }
+  function exportarAgendaCSV(N) {
+    const lista = PG.obrigacoes.filter((o) => o.per[N]);
+    const linhas = [["Obrigacao", "Referencia", "Periodicidade", "Competencia", "Status"]];
+    lista.forEach((o) => {
+      (COMPETENCIAS[o.per[N]] || ["Ano"]).forEach((c, i) => {
+        linhas.push([o.nome, o.ref, o.per[N], `${c}/${agendaAno}`,
+          store.diag[`_ag_${agendaAno}_${o.id}_${i}`] ? "Cumprida" : "Pendente"]);
+      });
+    });
+    const csv = "﻿" + linhas.map((l) => l.map((c) => `"${(c || "").toString().replace(/"/g, '""')}"`).join(";")).join("\r\n");
+    baixar(`agenda-conformidade-${agendaAno}.csv`, csv, "text/csv");
+  }
+
   // ── Boot ──────────────────────────────────────────────────────────────────────
   function renderTudo() {
-    renderPainel(); renderDiagnostico(); renderNivel(); renderPlano(); renderDossie(); renderTransp(); renderArtefatos(); renderRoteiro();
+    renderPainel(); renderDiagnostico(); renderNivel(); renderPlano(); renderDossie(); renderAgenda(); renderTransp(); renderArtefatos(); renderRoteiro();
   }
   document.addEventListener("DOMContentLoaded", () => {
     $$(".aba").forEach((b) => b.onclick = () => irPara(b.dataset.aba));
     // re-render abas dinâmicas ao navegar (dados podem ter mudado em outra aba)
     window.addEventListener("hashchange", () => {
       const h = (location.hash || "#painel").slice(1);
-      const fn = { painel: renderPainel, nivel: renderNivel, plano: renderPlano, dossie: renderDossie, transp: renderTransp, diagnostico: renderDiagnostico }[h];
+      const fn = { painel: renderPainel, nivel: renderNivel, plano: renderPlano, dossie: renderDossie, agenda: renderAgenda, transp: renderTransp, diagnostico: renderDiagnostico }[h];
       if (fn) fn();
     });
     // reset (só o RPPS/cliente ativo)

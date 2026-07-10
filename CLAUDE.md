@@ -1,15 +1,18 @@
 # Pró-Gestão RPPS — instruções do projeto
 
 Produto de apoio à **certificação Pró-Gestão RPPS** (Manual v4.1 — Portaria SRPC/MPS nº 637/2026;
-Portaria MTP nº 1.467/2022), vendido a **assessorias que atendem RPPS** de equipe reduzida.
-100% vanilla (HTML/CSS/JS sem build, roda em `file://` e no GitHub Pages) + Python para os
-utilitários de linha de comando. **Este repositório é a única fonte da verdade** — o antigo
-`Playground/pro-gestao/` é legado e não deve ser tocado. Deploy: GitHub Pages na branch `master`.
+Portaria MTP nº 1.467/2022). **Modelo de negócio B2B:** vender a **empresas que já fazem
+consultoria de RPPS/Pró-Gestão** (a persona é o consultor com carteira de vários RPPS) — **não**
+venda direta a entes públicos (licitação). 100% vanilla (HTML/CSS/JS sem build, roda em `file://`
+e no GitHub Pages) + Python para os utilitários de linha de comando. **Este repositório é a única
+fonte da verdade** — o antigo `Playground/pro-gestao/` é legado e não deve ser tocado.
+Deploy: GitHub Pages na branch `master`.
 
 ## Arquitetura
 
 - **Rubrica em 2 espelhos** — `dados.js` (JS: 24 ações × 4 níveis, 13 essenciais, limiares
-  I=18/II=20/III=22/IV=24, rol a-r, evidências) e `rubrica.py` (Python). **Sempre atualizar os
+  I=18/II=20/III=22/IV=24, rol a-r, evidências, `cmn5272` com limites por nível e `obrigacoes`
+  recorrentes) e `rubrica.py` (Python: idem, `CMN_5272`/`OBRIGACOES`). **Sempre atualizar os
   dois juntos**; revisar limiares/normas anualmente.
 - **Templates dos 24 documentos** — `modelos/<id>.md` (fonte editável, um por ação) →
   `python gerar_modelos_js.py` → `modelos.js` (consumido pelo app e conferido com 24/24).
@@ -19,9 +22,30 @@ utilitários de linha de comando. **Este repositório é a única fonte da verda
   `pg_perfil::<id>`/`pg_diag::<id>`), diagnóstico por upload/assistente/importação, plano de
   trabalho, artefatos, dossiê. IA (Claude API direto do navegador, chave em `pg_apikey`) é
   **opcional** — os documentos saem completos sem ela.
+- **Fluxo da consultoria (jul/2026)** — recursos pensados para a carteira do consultor:
+  - **Painel da Carteira** (Painel, 2+ clientes): tabela com nível certificável (`motorDe`
+    parametrizado), alvo, essenciais, % do plano, próximo marco e frescor (`_ts` em `salvar()`);
+    clique na linha troca o cliente.
+  - **Ciclo de vida**: perfil com `dataAdesao`/`dataCertificacao`/`nivelObtido`/`certificadora`/
+    `carteiraValor`; `proximoMarco()` deriva supervisão anual (1º/2º ano), renovação trienal
+    (alerta ≥90 dias) e prazo de 3 anos da adesão, com badge de urgência.
+  - **Revisão de sugestões da IA**: `aplicarAnalise` grava em camada pendente `_sug_<id>`
+    (nível, confiança, justificativa) — nada entra no diagnóstico sem aceite; painel de diff no
+    topo da aba Diagnóstico (aceitar/rejeitar/aceitar-alta); confiança baixa vira 🔶 `_duv_`.
+  - **Prontidão para auditoria** (aba Dossiê): checklist por evidência `_ev_<id>_<n>`
+    (""|"ok"|"na"), Índice de Prontidão e Relatório de Pré-Auditoria (.doc determinístico);
+    o `gerador.py` marca `[x]/[N.A.]/[ ]` no dossiê quando o export do app traz `_ev_`.
+  - **Agenda de conformidade** (aba própria): obrigações recorrentes por nível
+    (`PG.obrigacoes`), status por competência `_ag_<ano>_<id>_<idx>`, export .md/.csv —
+    instrumento do serviço recorrente pós-certificação.
+  - **CMN 5.272 quantificado**: com `carteiraValor`, o Relatório Executivo mostra a tabela de
+    limites por nível e o valor que o alvo destrava (omitido sem carteira).
+  - **UX**: identidade da assessoria (`pg_assessoria`, sai nos cabeçalhos dos docs do app e do
+    `gerador.py --assessoria`), busca/filtro nas 24 ações, aviso de backup + exportar/importar
+    tudo (`pg_ultimo_export`; backup `{app, assessoria, clientes}`).
 - **CLI Python** — `coletor.py` (varredura do site, zero tokens), `analisador.py` (docs+site →
   `analise.json`, Opus), `gerador.py` (kit .docx: `--analise`/`--diagnostico`, `--alvo`,
-  `--acao`, `--sem-minutas`, `--dry-run`).
+  `--acao`, `--sem-minutas`, `--assessoria`, `--dry-run`).
 
 ## Templates (`modelos/*.md`) — convenções de conteúdo
 

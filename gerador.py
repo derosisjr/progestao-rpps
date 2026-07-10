@@ -52,7 +52,7 @@ def _runs(par, texto, docx):
             par.add_run(p)
 
 
-def md_para_docx(md, caminho, titulo=None):
+def md_para_docx(md, caminho, titulo=None, autor=None):
     """Converte Markdown (headings, listas, tabelas, negrito, citação) em .docx."""
     try:
         import docx
@@ -69,6 +69,10 @@ def md_para_docx(md, caminho, titulo=None):
     b = doc.add_paragraph()
     rb = b.add_run("⚠ " + BANNER)
     rb.bold = True; rb.font.size = Pt(9); rb.font.color.rgb = RGBColor(0xB5, 0x49, 0x0A)
+    if autor:  # identidade da assessoria nos entregáveis
+        pa = doc.add_paragraph()
+        ra = pa.add_run(autor)
+        ra.font.size = Pt(9); ra.font.color.rgb = RGBColor(0x5D, 0x66, 0x75)
     if titulo:
         doc.add_heading(titulo, level=0)
 
@@ -210,8 +214,8 @@ def preencher_perfil(md, perfil):
 
 
 def carregar_entrada(analise_path, diagnostico_path):
-    """Retorna (niveis {id:int}, contexto {id:dict}, perfil, extras_diag)."""
-    niveis, contexto, perfil, extras = {}, {}, {}, {}
+    """Retorna (niveis {id:int}, contexto {id:dict}, perfil, extras_diag, assessoria)."""
+    niveis, contexto, perfil, extras, assessoria = {}, {}, {}, {}, {}
     if analise_path:
         d = json.loads(Path(analise_path).read_text("utf-8"))
         for a in d.get("acoes", []):
@@ -221,12 +225,13 @@ def carregar_entrada(analise_path, diagnostico_path):
         d = json.loads(Path(diagnostico_path).read_text("utf-8"))
         perfil = d.get("perfil", {}) or {}
         diag = d.get("diag", {}) or {}
+        assessoria = d.get("assessoria", {}) or {}
         for k, v in diag.items():
             if re.match(r"^\d+\.\d+$", k) and isinstance(v, (int, float)):
                 niveis[k] = int(v)
             elif k.startswith("_"):
                 extras[k] = v
-    return niveis, contexto, perfil, extras
+    return niveis, contexto, perfil, extras, assessoria
 
 
 def pendencias(niveis, alvo, dispensa_comite=False):
@@ -248,12 +253,23 @@ def gerar_md_dossie(niveis, alvo, perfil, extras):
           "\nChecklist a apresentar à entidade certificadora: para cada ação, o documento exigido e as evidências que comprovam o atendimento.\n"]
     md.append("| Ação | Dimensão | Nível atual | Status p/ alvo | Documento-entregável | Evidências a anexar |")
     md.append("|---|---|---|---|---|---|")
+    # Se o export do app trouxer o checklist de evidências (_ev_<id>_<n>), o
+    # dossiê marca cada evidência como [x] pronta / [N.A.] / [ ] pendente.
+    tem_ev = any(k.startswith("_ev_") for k in extras)
     for (aid, nome, ess, _niv) in ACOES:
         atual = niveis.get(aid, 0)
         status = "OK" if atual >= alvo else "PENDENTE"
         estrela = " (essencial)" if ess else ""
         _tipo, titulo = ARTEFATOS[aid]
-        evid = "; ".join(EVIDENCIAS.get(aid, []))
+        evs = EVIDENCIAS.get(aid, [])
+        if tem_ev:
+            marcas = []
+            for i, e in enumerate(evs):
+                st = extras.get(f"_ev_{aid}_{i}", "")
+                marcas.append(("[x] " if st == "ok" else "[N.A.] " if st == "na" else "[ ] ") + e)
+            evid = "; ".join(marcas)
+        else:
+            evid = "; ".join(evs)
         resp = extras.get("_r_" + aid, "")
         prazo = extras.get("_p_" + aid, "")
         extra = f" — resp.: {resp}, prazo: {prazo}" if (resp or prazo) else ""
@@ -285,6 +301,7 @@ def main():
     ap.add_argument("--alvo", type=int, choices=[1, 2, 3, 4], default=1, help="Nível-alvo (1-4).")
     ap.add_argument("--saida", default="kit-certificacao", help="Pasta de saída.")
     ap.add_argument("--acao", action="append", default=[], help="Gerar só esta(s) ação(ões), ex.: --acao 2.6")
+    ap.add_argument("--assessoria", help='Identidade nos cabeçalhos, ex.: "Consultoria X — contato@x.br" (sobrepõe a do diagnóstico).')
     ap.add_argument("--sem-minutas", action="store_true", help="Só dossiê + plano (sem documentos de ação).")
     ap.add_argument("--ia", action="store_true", help="Gera/enriquece via Opus (custa tokens). Padrão: usa os templates estáticos de modelos/.")
     ap.add_argument("--dry-run", action="store_true", help="Lista o que seria gerado; não chama a API.")
@@ -303,10 +320,17 @@ def main():
     if not a.analise and not a.diagnostico:
         ap.error("informe --analise e/ou --diagnostico (ou --teste-docx)")
 
-    niveis, contexto, perfil, extras = carregar_entrada(a.analise, a.diagnostico)
+    niveis, contexto, perfil, extras, assessoria = carregar_entrada(a.analise, a.diagnostico)
     if a.perfil:
         perfil.update(json.loads(Path(a.perfil).read_text("utf-8")))
     dispensa = bool(perfil.get("dispensaComite"))
+    if a.assessoria:
+        autor = f"Elaborado por {a.assessoria}"
+    elif assessoria.get("nome"):
+        contato = f" — {assessoria['contato']}" if assessoria.get("contato") else ""
+        autor = f"Elaborado por {assessoria['nome']}{contato}"
+    else:
+        autor = None
 
     pend = pendencias(niveis, a.alvo, dispensa)
     if a.acao:
@@ -328,9 +352,9 @@ def main():
 
     # Dossiê e Plano (determinísticos, sem IA)
     md_para_docx(gerar_md_dossie(niveis, a.alvo, perfil, extras),
-                 saida / "00-DOSSIE-EVIDENCIAS.docx", "Dossiê de Evidências")
+                 saida / "00-DOSSIE-EVIDENCIAS.docx", "Dossiê de Evidências", autor)
     md_para_docx(gerar_md_plano(pend, a.alvo, perfil, extras),
-                 saida / "00-PLANO-DE-TRABALHO.docx", "Plano de Trabalho")
+                 saida / "00-PLANO-DE-TRABALHO.docx", "Plano de Trabalho", autor)
     print("  + 00-DOSSIE-EVIDENCIAS.docx / 00-PLANO-DE-TRABALHO.docx")
 
     if a.sem_minutas or not pend:
@@ -348,7 +372,7 @@ def main():
             md = preencher_perfil(modelo, perfil)
             base = f"{n:02d}-{aid}-{slug(ARTEFATOS[aid][1])}"
             (saida / (base + ".md")).write_text(md, "utf-8")
-            md_para_docx(md, saida / (base + ".docx"))
+            md_para_docx(md, saida / (base + ".docx"), autor=autor)
             print(f"  + {base}.docx (modelo)")
         if faltam_tpl:
             print(f"  (ainda sem template: {', '.join(faltam_tpl)} — gere com --ia)")
@@ -381,7 +405,7 @@ def main():
         md = "".join(b.text for b in msg.content if getattr(b, "type", "") == "text")
         base = f"{n + 0:02d}-{aid}-{slug(ARTEFATOS[aid][1])}"
         (saida / (base + ".md")).write_text(md, "utf-8")
-        md_para_docx(md, saida / (base + ".docx"))
+        md_para_docx(md, saida / (base + ".docx"), autor=autor)
         print(f"OK -> {base}.docx")
 
     print(f"\nKit gerado em {saida}/ — revise cada minuta antes de aprovar.")

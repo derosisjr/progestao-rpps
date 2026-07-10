@@ -490,3 +490,51 @@ TRANSPARENCIA = [
     ("q", "Acórdãos do TC sobre as contas anuais e Parecer Prévio"),
     ("r", "Relatório do RPC (I/II: anual; III/IV: semestral)"),
 ]
+
+# ── Limites da Resolução CMN 5.272/2025 por nível Pró-Gestão ─────────────────
+# Limite GLOBAL da carteira em ativos de maior risco (renda variável,
+# investimentos estruturados, fundos imobiliários etc.). Nível I mantém o
+# limite-base; II/III/IV ampliam para 40/50/60%.
+# Espelho: `cmn5272` em dados.js. ATENÇÃO: revisar anualmente.
+CMN_5272 = {
+    "descricao": "Limite global de alocação em ativos de maior risco "
+                 "(renda variável, estruturados, fundos imobiliários)",
+    "sem_certificacao": 0.30,
+    "por_nivel": {1: 0.30, 2: 0.40, 3: 0.50, 4: 0.60},
+}
+
+# ── Agenda de conformidade recorrente (espelho de `obrigacoes` em dados.js) ──
+# Obrigações que mantêm a certificação viva entre auditorias de supervisão.
+# per = periodicidade por nível (ausente = não exigida naquele nível).
+OBRIGACOES = [
+    {"id": "invest-mensal", "nome": "Relatório mensal de investimentos publicado",
+     "ref": "ação 2.6 · rol p", "per": {1: "mensal", 2: "mensal", 3: "mensal", 4: "mensal"}},
+    {"id": "atas-comite", "nome": "Reunião do Comitê de Investimentos com ata publicada",
+     "ref": "ação 2.7 · rol a", "per": {1: "mensal", 2: "mensal", 3: "mensal", 4: "mensal"}},
+    {"id": "contabil", "nome": "Demonstrações financeiras e contábeis no site",
+     "ref": "rol h", "per": {1: "trimestral", 2: "trimestral", 3: "trimestral", 4: "mensal"}},
+    {"id": "controle-interno", "nome": "Relatório de Controle Interno emitido e publicado",
+     "ref": "ação 1.4 · rol n", "per": {1: "semestral", 2: "semestral", 3: "trimestral", 4: "trimestral"}},
+    {"id": "governanca", "nome": "Relatório de Governança Corporativa",
+     "ref": "ação 2.1 · rol d", "per": {1: "anual", 2: "anual", 3: "semestral", 4: "trimestral"}},
+    {"id": "rpc", "nome": "Relatório do Regime de Previdência Complementar",
+     "ref": "rol r", "per": {1: "anual", 2: "anual", 3: "semestral", 4: "semestral"}},
+    {"id": "certidoes", "nome": "Renovar certidões de regularidade (tributos federais, FGTS)",
+     "ref": "rol b", "per": {1: "semestral", 2: "semestral", 3: "semestral", 4: "semestral"}},
+    {"id": "passivo-judicial", "nome": "Relatório de avaliação do passivo judicial",
+     "ref": "rol k (só III/IV)", "per": {3: "anual", 4: "anual"}},
+    {"id": "dpin", "nome": "Política de Investimentos do exercício seguinte (DPIN no Cadprev)",
+     "ref": "ação 2.6 · rol m", "per": {1: "anual", 2: "anual", 3: "anual", 4: "anual"}},
+    {"id": "draa", "nome": "Avaliação atuarial anual (DRAA) publicada",
+     "ref": "ação 2.3 · rol i", "per": {1: "anual", 2: "anual", 3: "anual", 4: "anual"}},
+    {"id": "prova-vida", "nome": "Ciclo anual de prova de vida (aposentados e pensionistas)",
+     "ref": "ação 1.6", "per": {1: "anual", 2: "anual", 3: "anual", 4: "anual"}},
+    {"id": "audiencia", "nome": "Audiência pública anual (governança, investimentos, atuária)",
+     "ref": "ação 3.2", "per": {1: "anual", 2: "anual", 3: "anual", 4: "anual"}},
+    {"id": "cronogramas", "nome": "Publicar cronogramas do ano: educação previdenciária e reuniões dos colegiados",
+     "ref": "rol e-f", "per": {1: "anual", 2: "anual", 3: "anual", 4: "anual"}},
+    {"id": "plano-acao", "nome": "Plano de Ação do exercício / revisão do Planejamento Estratégico",
+     "ref": "ação 2.2 · rol l", "per": {1: "anual", 2: "anual", 3: "anual", 4: "anual"}},
+    {"id": "capacitacao", "nome": "Executar e registrar o Plano de Capacitação do exercício",
+     "ref": "ação 3.1", "per": {1: "anual", 2: "anual", 3: "anual", 4: "anual"}},
+]
