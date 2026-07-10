@@ -1,0 +1,21 @@
+# Coleta local
+coleta-site/
+docs-site/
+
+# Kit gerado
+kit-certificacao/
+
+# Análise e diagnóstico
+analise.json
+diagnostico*.json
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+venv/
+
+# Sistema
+.DS_Store
+Thumbs.db

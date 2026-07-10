@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Pró-Gestão RPPS — Apoio à Certificação Institucional</title>
+  <meta name="description" content="Diagnóstico, cálculo de nível, plano de trabalho e minutas para a certificação institucional no Pró-Gestão RPPS (Manual v4.1).">
+  <script>
+    // anti-flash do modo escuro
+    try { var t = localStorage.getItem("pg_tema"); if (t) document.documentElement.setAttribute("data-tema", t);
+      else if (matchMedia("(prefers-color-scheme: dark)").matches) document.documentElement.setAttribute("data-tema", "escuro"); } catch (e) {}
+  </script>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <span class="selo">PG</span>
+      <div><b>Pró-Gestão RPPS</b><small>Apoio à certificação institucional · Manual v4.1</small></div>
+    </div>
+    <nav class="abas">
+      <button class="aba" data-aba="painel" aria-selected="true">Painel</button>
+      <button class="aba" data-aba="diagnostico">Diagnóstico</button>
+      <button class="aba" data-aba="nivel">Nível &amp; lacunas</button>
+      <button class="aba" data-aba="plano">Plano de Trabalho</button>
+      <button class="aba" data-aba="dossie">Dossiê</button>
+      <button class="aba" data-aba="transp">Transparência</button>
+      <button class="aba" data-aba="artefatos">Artefatos</button>
+      <button class="aba" data-aba="roteiro">Roteiro</button>
+    </nav>
+    <div class="acoes-top">
+      <span id="cli-box" class="cli-box" title="RPPS/cliente ativo"></span>
+      <button id="btn-tema" class="ic" title="Modo escuro/claro">◐</button>
+      <button id="btn-reset" class="ic" title="Limpar dados do RPPS ativo">⟲</button>
+    </div>
+  </header>
+
+  <main>
+    <section id="p-painel" class="painel"></section>
+    <section id="p-diagnostico" class="painel" hidden></section>
+    <section id="p-nivel" class="painel" hidden></section>
+    <section id="p-plano" class="painel" hidden></section>
+    <section id="p-dossie" class="painel" hidden></section>
+    <section id="p-transp" class="painel" hidden></section>
+    <section id="p-artefatos" class="painel" hidden></section>
+    <section id="p-roteiro" class="painel" hidden></section>
+  </main>
+
+  <footer class="rod">
+    Dados salvos localmente no seu navegador (localStorage) — nada é enviado a servidores.
+    Base: Manual do Pró-Gestão RPPS v4.1 · Portaria MTP 1.467/2022 · Resolução CMN 5.272/2025.
+  </footer>
+
+  <script src="dados.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

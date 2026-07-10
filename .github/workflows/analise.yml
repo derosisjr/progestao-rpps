@@ -1,0 +1,62 @@
+name: Análise de RPPS (nuvem)
+
+on:
+  workflow_dispatch:
+    inputs:
+      site_url:
+        description: "URL do site do RPPS (ex: https://iprev.exemplo.sp.gov.br)"
+        required: true
+        type: string
+      alvo:
+        description: "Nível-alvo do kit de certificação"
+        required: false
+        default: "1"
+        type: choice
+        options: ["1", "2", "3", "4"]
+      gerar_kit:
+        description: "Gerar kit de minutas em .docx?"
+        required: false
+        default: false
+        type: boolean
+
+jobs:
+  analisar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Instalar dependências
+        run: pip install -r requirements.txt
+
+      - name: Coletar site + analisar com IA
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          python analisador.py \
+            --site "${{ inputs.site_url }}" \
+            --saida analise.json
+
+      - name: Gerar kit de minutas (.docx)
+        if: ${{ inputs.gerar_kit == 'true' }}
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          python gerador.py \
+            --analise analise.json \
+            --alvo ${{ inputs.alvo }} \
+            --saida kit-certificacao
+
+      - name: Upload dos artefatos
+        uses: actions/upload-artifact@v4
+        with:
+          name: analise-rpps
+          retention-days: 30
+          path: |
+            analise.json
+            coleta-site/
+            kit-certificacao/

@@ -1,0 +1,1232 @@
+/* Pró-Gestão RPPS — app de apoio à certificação institucional.
+   Vanilla JS, sem build. Estado persistido em localStorage (roda em file://). */
+(function () {
+  "use strict";
+  const PG = window.PROGESTAO;
+  const $ = (s, r = document) => r.querySelector(s);
+  const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
+  const NIVEIS = ["I", "II", "III", "IV"];
+  const romano = { 0: "—", 1: "I", 2: "II", 3: "III", 4: "IV" };
+
+  // ── Estado (multi-cliente: uma assessoria atende vários RPPS) ───────────────
+  function perfilPadrao() {
+    return {
+      enteNome: "", uf: "SP", municipio: "", enteCnpj: "",
+      rppsNome: "", rppsCnpj: "", respEnte: "", respEnteCargo: "Prefeito(a)",
+      respUG: "", respUGCargo: "Diretor(a)-Presidente", site: "",
+      ispNota: "", usaTransicao: false, dispensaComite: false, alvo: 1,
+    };
+  }
+  function lerLS(k, def) { try { const v = JSON.parse(localStorage.getItem(k) || "null"); return v === null ? def : v; } catch (e) { return def; } }
+  let CLIENTES = lerLS("pg_clientes", null);
+  if (!CLIENTES || !CLIENTES.length) {
+    CLIENTES = ["c1"];
+    localStorage.setItem("pg_clientes", JSON.stringify(CLIENTES));
+    // migra dados de versão anterior (chaves sem cliente)
+    if (localStorage.getItem("pg_perfil")) localStorage.setItem("pg_perfil::c1", localStorage.getItem("pg_perfil"));
+    if (localStorage.getItem("pg_diagnostico")) localStorage.setItem("pg_diag::c1", localStorage.getItem("pg_diagnostico"));
+  }
+  let ATIVO = localStorage.getItem("pg_cliente_ativo") || CLIENTES[0];
+  if (CLIENTES.indexOf(ATIVO) < 0) ATIVO = CLIENTES[0];
+  localStorage.setItem("pg_cliente_ativo", ATIVO);
+  const store = { perfil: null, diag: null };
+  function carregarCliente() {
+    store.perfil = Object.assign(perfilPadrao(), lerLS("pg_perfil::" + ATIVO, {}));
+    store.diag = lerLS("pg_diag::" + ATIVO, {});
+  }
+  carregarCliente();
+  function salvar() {
+    localStorage.setItem("pg_perfil::" + ATIVO, JSON.stringify(store.perfil));
+    localStorage.setItem("pg_diag::" + ATIVO, JSON.stringify(store.diag));
+  }
+  function nomeCliente(id) {
+    const p = lerLS("pg_perfil::" + id, {});
+    return p.rppsNome || p.municipio || ("Cliente " + (CLIENTES.indexOf(id) + 1));
+  }
+  function trocarCliente(id) {
+    ATIVO = id; localStorage.setItem("pg_cliente_ativo", id);
+    carregarCliente();
+    // limpa a área de upload (arquivos/catálogo pertencem ao cliente anterior)
+    analiseDocs.arquivos = []; analiseDocs.siteTxt = ""; analiseDocs.siteUrl = ""; analiseDocs.catalogo = null;
+    renderTudo(); renderClientes();
+  }
+  function novoCliente() {
+    const id = "c" + Date.now();
+    CLIENTES.push(id); localStorage.setItem("pg_clientes", JSON.stringify(CLIENTES));
+    trocarCliente(id); location.hash = "painel";
+    toast("Novo RPPS criado — preencha o perfil.");
+  }
+  function renderClientes() {
+    const box = $("#cli-box"); if (!box) return;
+    box.innerHTML = `<select id="cli-sel" title="RPPS/cliente ativo">${CLIENTES.map((c) =>
+      `<option value="${c}" ${c === ATIVO ? "selected" : ""}>${esc(nomeCliente(c))}</option>`).join("")}</select>
+      <button class="ic" id="cli-novo" title="Adicionar RPPS/cliente">＋</button>`;
+    $("#cli-sel").onchange = (e) => trocarCliente(e.target.value);
+    $("#cli-novo").onclick = novoCliente;
+  }
+  const nivelDe = (id) => store.diag[id] || 0;
+
+  // ── Motor de cálculo ──────────────────────────────────────────────────────────
+  function limiarPara(L) {
+    const p = store.perfil;
+    if (p.usaTransicao && (p.ispNota === "A" || p.ispNota === "B")) return PG.transicao[p.ispNota][romano[L]];
+    return PG.limiares[romano[L]];
+  }
+  function essenciaisAtivas() {
+    return PG.essenciais.filter((id) => !(store.perfil.dispensaComite && id === "2.7"));
+  }
+  // Uma ação dispensada (art.280) conta como satisfeita em qualquer nível.
+  const nivelEfetivo = (id) => (store.perfil.dispensaComite && id === "2.7") ? 4 : nivelDe(id);
+
+  function avaliaNivel(L) {
+    const countGeL = PG.acoes.filter((a) => nivelEfetivo(a.id) >= L).length;
+    const limiar = limiarPara(L);
+    const essFalta = essenciaisAtivas().filter((id) => nivelEfetivo(id) < L);
+    return { L, countGeL, limiar, contagemOk: countGeL >= limiar, essFalta, ok: countGeL >= limiar && essFalta.length === 0 };
+  }
+  function nivelCertificavel() {
+    for (let L = 4; L >= 1; L--) if (avaliaNivel(L).ok) return L;
+    return 0;
+  }
+  function lacunasPara(L) {
+    const pendentes = PG.acoes.filter((a) => nivelEfetivo(a.id) < L)
+      .map((a) => ({ acao: a, de: nivelEfetivo(a.id), req: reqDoNivel(a, L) }));
+    return { av: avaliaNivel(L), pendentes };
+  }
+  function reqDoNivel(a, L) {
+    // com requisitos acumulados: mostra o texto do nível L (uniforme usa o I).
+    if (a.uniforme) return a.niveis.I;
+    return a.niveis[romano[L]] || a.niveis.I;
+  }
+
+  // ── Navegação por abas ────────────────────────────────────────────────────────
+  function irPara(hash) {
+    $$(".aba").forEach((b) => b.setAttribute("aria-selected", b.dataset.aba === hash));
+    $$(".painel").forEach((p) => (p.hidden = p.id !== "p-" + hash));
+    location.hash = hash;
+    window.scrollTo(0, 0);
+  }
+  window.addEventListener("hashchange", () => irPara((location.hash || "#painel").slice(1)));
+
+  // ── Rota recomendada ─────────────────────────────────────────────────────────
+  function rotaRecomendada() {
+    const nc = nivelCertificavel();
+    if (nc >= 4) return { nc, prox: null };
+    const prox = nc + 1;
+    const lac = lacunasPara(prox);
+    return { nc, prox, pend: lac.pendentes.length, ess: lac.av.essFalta.length };
+  }
+
+  // ── Render: Painel ────────────────────────────────────────────────────────────
+  function renderPainel() {
+    const nc = nivelCertificavel();
+    const p = store.perfil;
+    const respondidas = PG.acoes.filter((a) => nivelEfetivo(a.id) > 0).length;
+    const alvo = p.alvo || 1;
+    const lac = lacunasPara(alvo);
+    const rota = rotaRecomendada();
+    const el = $("#p-painel");
+    const passoDiag = respondidas === 0 ? 0 : (respondidas < PG.totalAcoes ? 1 : 2);
+    el.innerHTML = `
+      <section class="fluxo card">
+        <h2>Como certificar em 4 passos</h2>
+        <div class="passos">
+          <button class="passo ${passoDiag === 2 ? "feito" : (passoDiag === 1 ? "meio" : "")}" data-vai="diagnostico">
+            <b>1</b><span>Diagnóstico</span><small>${respondidas}/${PG.totalAcoes} ações — use o 🧭 Assistente (perguntas simples, sem precisar conhecer o Manual)</small></button>
+          <button class="passo" data-vai="plano"><b>2</b><span>Plano de trabalho</span><small>pendências com responsável e prazo</small></button>
+          <button class="passo" data-vai="artefatos"><b>3</b><span>Documentos</span><small>minutas completas geradas por IA (aqui ou em lote via gerador.py)</small></button>
+          <button class="passo" data-vai="dossie"><b>4</b><span>Dossiê p/ auditoria</span><small>evidências que a certificadora vai pedir</small></button>
+        </div>
+        <div class="rota ${rota.prox ? "" : "rota-max"}">
+          ${rota.prox
+            ? `<b>Rota recomendada:</b> ${rota.nc ? `você já certifica no <b>Nível ${romano[rota.nc]}</b> — o próximo passo é o` : "comece pelo"} <b>Nível ${romano[rota.prox]}</b>: faltam <b>${rota.pend}</b> ação(ões)${rota.ess ? ` (${rota.ess} essencial/is)` : ""}.
+               ${p.alvo !== rota.prox ? `<button class="btn mini" id="btn-adotar">Adotar Nível ${romano[rota.prox]} como alvo</button>` : `<span class="tag ok">alvo atual</span>`}`
+            : `<b>🏆 Nível IV pleno</b> — mantenha o monitoramento para a renovação (a cada 3 anos).`}
+        </div>
+      </section>
+      <div class="grid2">
+        <section class="card">
+          <h2>Perfil do RPPS</h2>
+          <div class="form">
+            ${campo("enteNome", "Ente federativo")}
+            <div class="linha2">${campo("municipio", "Município")}${campo("uf", "UF")}</div>
+            ${campo("enteCnpj", "CNPJ do ente")}
+            ${campo("rppsNome", "Unidade Gestora (RPPS)")}
+            ${campo("rppsCnpj", "CNPJ da UG")}
+            <div class="linha2">${campo("respEnte", "Responsável do ente")}${campo("respEnteCargo", "Cargo")}</div>
+            <div class="linha2">${campo("respUG", "Responsável da UG")}${campo("respUGCargo", "Cargo")}</div>
+            ${campo("site", "Site do RPPS (URL)")}
+            <div class="linha2">
+              <label>Nota ISP (Gestão e Transparência)
+                <select data-perfil="ispNota">
+                  <option value="">—</option><option>A</option><option>B</option><option>C</option><option>D</option>
+                </select></label>
+              <label class="chkline"><input type="checkbox" data-perfil="usaTransicao"> Aplicar regra de transição (2.2.3.1)</label>
+            </div>
+            <label class="chkline"><input type="checkbox" data-perfil="dispensaComite"> Dispensado do Comitê de Investimentos (art. 280)</label>
+          </div>
+        </section>
+        <section class="card destaque">
+          <h2>Nível certificável hoje</h2>
+          <div class="gauge n${nc}">${nc ? "Nível " + romano[nc] : "Não certificável"}</div>
+          <p class="sub">${respondidas}/${PG.totalAcoes} ações preenchidas no diagnóstico.</p>
+          ${barrasNiveis()}
+          <div class="alvo">
+            <label>Nível-alvo:
+              <select id="sel-alvo">${[1,2,3,4].map((L)=>`<option value="${L}" ${alvo===L?"selected":""}>Nível ${romano[L]}</option>`).join("")}</select>
+            </label>
+            <span class="tag ${lac.av.ok?"ok":"pend"}">${lac.av.ok?"Alvo atingido":`Faltam ${lac.pendentes.length} ação(ões)`}</span>
+          </div>
+          <p class="sub">Para o Nível ${romano[alvo]}: ${lac.av.countGeL}/${lac.av.limiar} ações no nível${lac.av.essFalta.length?` · ${lac.av.essFalta.length} essencial(is) pendente(s)`:""}.</p>
+          <div class="cta">
+            <button class="btn primario" id="btn-assist">🧭 Assistente de diagnóstico</button>
+            <button class="btn" onclick="location.hash='plano'">Ver Plano de Trabalho</button>
+            <button class="btn" id="btn-relexec">📄 Relatório executivo (Word)</button>
+          </div>
+        </section>
+      </div>
+      <section class="card ferr">
+        <h2>Ferramentas</h2>
+        <div class="ferr-grid">
+          <label>Chave da Claude API (para gerar minutas dentro do app)
+            <input type="password" id="inp-apikey" placeholder="sk-ant-…" value="${esc(localStorage.getItem("pg_apikey") || "")}">
+            <small>Fica salva só neste navegador. Alternativa sem chave no navegador: gerar o kit em lote com <code>gerador.py</code>.</small></label>
+          <div class="ferr-btns">
+            <button class="btn" id="btn-exp-diag">⬇ Exportar diagnóstico (.json)</button>
+            <label class="btn import-lbl">📥 Importar diagnóstico<input type="file" id="imp-diag" accept=".json" hidden></label>
+            <small>O .json exportado alimenta o <code>gerador.py --diagnostico</code> e leva os dados a outra máquina.</small>
+          </div>
+        </div>
+      </section>`;
+    // liga inputs
+    $$("[data-perfil]", el).forEach((inp) => {
+      const k = inp.dataset.perfil;
+      if (inp.type === "checkbox") { inp.checked = !!p[k]; inp.onchange = () => { p[k] = inp.checked; salvar(); renderPainel(); }; }
+      else { inp.value = p[k] || ""; inp.oninput = () => { p[k] = inp.value; salvar(); }; inp.onchange = () => { renderPainel(); renderClientes(); }; }
+    });
+    $("#sel-alvo").onchange = (e) => { p.alvo = +e.target.value; salvar(); renderPainel(); };
+    $$("[data-vai]", el).forEach((b) => b.onclick = () => { location.hash = b.dataset.vai; });
+    if ($("#btn-adotar")) $("#btn-adotar").onclick = () => { p.alvo = rota.prox; salvar(); renderTudo(); };
+    $("#btn-assist").onclick = abrirAssistente;
+    $("#btn-relexec").onclick = () => baixarDoc("relatorio-executivo-progestao", gerarRelatorioExec(), "Relatório Executivo — Pró-Gestão RPPS");
+    $("#inp-apikey").onchange = (e) => { localStorage.setItem("pg_apikey", e.target.value.trim()); toast("Chave salva neste navegador."); };
+    $("#btn-exp-diag").onclick = () => baixar("diagnostico-" + (store.perfil.rppsNome || "rpps").toLowerCase().replace(/\W+/g, "-") + ".json",
+      JSON.stringify({ perfil: store.perfil, diag: store.diag }, null, 2), "application/json");
+    $("#imp-diag").onchange = (e) => {
+      const f = e.target.files[0]; if (!f) return;
+      const fr = new FileReader();
+      fr.onload = () => {
+        let d; try { d = JSON.parse(fr.result); } catch (err) { return alert("JSON inválido."); }
+        if (d.perfil) store.perfil = Object.assign(perfilPadrao(), d.perfil);
+        if (d.diag) store.diag = d.diag;
+        salvar(); renderTudo(); renderClientes(); toast("Diagnóstico importado.");
+      };
+      fr.readAsText(f);
+    };
+  }
+
+  // ── Relatório executivo (determinístico, para entregar ao gestor/prefeito) ───
+  function gerarRelatorioExec() {
+    const p = store.perfil;
+    const nc = nivelCertificavel();
+    const rota = rotaRecomendada();
+    const alvo = rota.prox || 4;
+    const lac = lacunasPara(alvo);
+    const transpOk = PG.transparencia.filter((t) => store.diag["_tr_" + t.k]).length;
+    const hoje = new Date().toLocaleDateString("pt-BR");
+    const pendOrd = lac.pendentes.slice().sort((a, b) =>
+      (PG.essenciais.includes(b.acao.id) ? 1 : 0) - (PG.essenciais.includes(a.acao.id) ? 1 : 0));
+    let md = `# Relatório Executivo — Certificação Pró-Gestão RPPS\n\n` +
+      `**RPPS:** ${p.rppsNome || "[RPPS]"} · **Ente:** ${p.enteNome || "[ENTE]"} — ${p.municipio || ""}/${p.uf}\n` +
+      `**Data:** ${hoje} · **Base:** Manual do Pró-Gestão RPPS v${PG.versao}\n\n` +
+      `## Situação atual\n` +
+      `- **Nível certificável hoje:** ${nc ? "Nível " + romano[nc] : "Não certificável"}\n` +
+      `- Ações com algum nível atingido: **${PG.acoes.filter((a) => nivelEfetivo(a.id) > 0).length}/${PG.totalAcoes}**\n` +
+      `- Transparência (site): **${transpOk}/${PG.transparencia.length}** itens publicados\n\n` +
+      `## Rota recomendada\n` +
+      (rota.prox
+        ? `Buscar o **Nível ${romano[alvo]}**: faltam **${lac.pendentes.length}** ação(ões)` +
+          (lac.av.essFalta.length ? `, das quais **${lac.av.essFalta.length}** essenciais (bloqueiam qualquer nível)` : "") + `.\n\n`
+        : `O RPPS atinge o Nível IV — manter monitoramento para a renovação trienal.\n\n`) +
+      `## O que falta (prioridades)\n| Ação | Essencial | Situação | Providência |\n|---|---|---|---|\n`;
+    pendOrd.slice(0, 12).forEach((x) => {
+      md += `| ${x.acao.id} ${x.acao.nome} | ${PG.essenciais.includes(x.acao.id) ? "⭐ sim" : "não"} | Nível ${romano[x.de]} | ${x.req} |\n`;
+    });
+    if (pendOrd.length > 12) md += `| … | | | +${pendOrd.length - 12} ações no Plano de Trabalho |\n`;
+    md += `\n## Próximos passos\n` +
+      `1. Validar este diagnóstico com a equipe (Assistente do app).\n` +
+      `2. Assinar o Termo de Adesão (ente + unidade gestora) e enviar pelo Cadprev.\n` +
+      `3. Executar o Plano de Trabalho — os documentos-base são gerados pelo app/gerador.\n` +
+      `4. Montar o Dossiê de Evidências e contratar a entidade certificadora credenciada.\n` +
+      `5. Auditoria de certificação (presencial: 2 dias p/ Níveis I-II; 3 dias p/ III-IV). Validade: 3 anos.\n\n` +
+      `> Documento gerado pelo app Pró-Gestão RPPS. Diagnóstico autodeclarado — sujeito à validação da entidade certificadora.\n`;
+    return md;
+  }
+  const campo = (k, label) => `<label>${label}<input data-perfil="${k}" type="text"></label>`;
+  function barrasNiveis() {
+    return `<div class="barras">${[1,2,3,4].map((L)=>{
+      const av = avaliaNivel(L);
+      const pct = Math.min(100, Math.round(av.countGeL/av.limiar*100));
+      return `<div class="barra"><span>Nível ${romano[L]}</span>
+        <div class="track"><i class="${av.ok?"ok":""}" style="width:${pct}%"></i></div>
+        <b>${av.countGeL}/${av.limiar}</b></div>`;
+    }).join("")}</div>`;
+  }
+
+  // ── Assistente de diagnóstico (perguntas simples, sem precisar do Manual) ────
+  let wiz = null;
+  function abrirAssistente() {
+    wiz = { i: 0, L: 1 };
+    if (!$("#wiz")) document.body.insertAdjacentHTML("beforeend", '<div class="wiz-overlay" id="wiz"></div>');
+    renderWiz();
+  }
+  function fecharAssistente(msg) {
+    const o = $("#wiz"); if (o) o.remove();
+    wiz = null; salvar(); renderTudo();
+    if (msg) toast(msg);
+  }
+  function renderWiz() {
+    if (!wiz) return;
+    while (wiz.i < PG.acoes.length && store.perfil.dispensaComite && PG.acoes[wiz.i].id === "2.7") wiz.i++;
+    if (wiz.i >= PG.acoes.length) {
+      fecharAssistente("Diagnóstico concluído! Veja o resultado e a rota no Painel.");
+      location.hash = "painel"; return;
+    }
+    const a = PG.acoes[wiz.i];
+    const uni = !!a.uniforme;
+    const reqTxt = uni ? a.niveis.I : a.niveis[NIVEIS[wiz.L - 1]];
+    $("#wiz").innerHTML = `<div class="wiz">
+      <header><span>🧭 Assistente de diagnóstico · ação ${wiz.i + 1} de ${PG.acoes.length}</span>
+        <button class="ic" id="wiz-fechar" title="Salvar e sair">✕</button></header>
+      <div class="wiz-corpo">
+        <div class="wiz-tit"><b>${a.id}</b> ${a.nome} ${PG.essenciais.includes(a.id) ? '<span title="Ação essencial">⭐</span>' : ""}</div>
+        <p class="sub">${a.resumo}</p>
+        <div class="wiz-perg">
+          <div class="wiz-nivel">${uni ? "Regra única (vale para todos os níveis)" : "Exigência do Nível " + NIVEIS[wiz.L - 1]}</div>
+          <p>${esc(reqTxt)}</p>
+          <b>O RPPS já atende a isto hoje, com documentos que comprovem?</b>
+        </div>
+        <div class="wiz-botoes">
+          <button class="btn primario" data-r="sim">✅ Sim</button>
+          <button class="btn" data-r="nao">❌ Não / ainda não</button>
+          <button class="btn" data-r="ns">🤔 Não sei — marcar p/ verificar</button>
+          <button class="btn mini" data-r="pular">Pular ação →</button>
+        </div>
+        <progress max="${PG.acoes.length}" value="${wiz.i}"></progress>
+      </div></div>`;
+    $("#wiz-fechar").onclick = () => fecharAssistente("Respostas salvas — retome quando quiser.");
+    $$("[data-r]", $("#wiz")).forEach((b) => b.onclick = () => responderWiz(b.dataset.r, uni));
+  }
+  function responderWiz(r, uni) {
+    const a = PG.acoes[wiz.i];
+    const proxima = () => { wiz.i++; wiz.L = 1; renderWiz(); };
+    if (r === "pular") return proxima();
+    delete store.diag["_duv_" + a.id];
+    if (uni) {
+      store.diag[a.id] = r === "sim" ? 4 : 0;
+      if (r === "ns") store.diag["_duv_" + a.id] = true;
+      salvar(); return proxima();
+    }
+    if (r === "sim") {
+      store.diag[a.id] = wiz.L; salvar();
+      if (wiz.L >= 4) return proxima();
+      wiz.L++; return renderWiz();
+    }
+    store.diag[a.id] = wiz.L - 1;
+    if (r === "ns") store.diag["_duv_" + a.id] = true;
+    salvar(); proxima();
+  }
+
+  // ── Análise de documentos DENTRO do app ──────────────────────────────────────
+  const analiseDocs = { arquivos: [], siteTxt: "" }; // não persiste (arquivos podem ser grandes)
+  const MIME_DOC = { pdf: "application/pdf" };
+  const MIME_IMG = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg" };
+  const MAX_TOTAL = 20 * 1024 * 1024;
+
+  function lerComoBase64(file) {
+    return new Promise((res, rej) => {
+      const fr = new FileReader();
+      fr.onerror = () => rej(new Error("falha ao ler " + file.name));
+      fr.onload = () => { const s = fr.result; res(s.slice(s.indexOf(",") + 1)); };
+      fr.readAsDataURL(file);
+    });
+  }
+  function lerComoTexto(file) {
+    return new Promise((res, rej) => {
+      const fr = new FileReader();
+      fr.onerror = () => rej(new Error("falha ao ler " + file.name));
+      fr.onload = () => res(fr.result);
+      fr.readAsText(file);
+    });
+  }
+  function adicionarArquivos(fileList) {
+    const aceitos = ["pdf", "png", "jpg", "jpeg", "txt", "md"];
+    let total = analiseDocs.arquivos.reduce((s, f) => s + f.tamanho, 0);
+    Array.from(fileList).forEach((f) => {
+      const ext = (f.name.split(".").pop() || "").toLowerCase();
+      if (ext === "json") { carregarCatalogo(f); return; } // catalogo-site.json do coletor.py
+      if (aceitos.indexOf(ext) < 0) { toast("Ignorado (formato não suportado): " + f.name); return; }
+      total += f.size;
+      analiseDocs.arquivos.push({ nome: f.name, tamanho: f.size, ext, file: f });
+    });
+    if (total > MAX_TOTAL) toast("Atenção: total > 20 MB pode falhar. Considere lotes menores ou o analisador.py.");
+    renderDiagnostico();
+  }
+  function carregarCatalogo(file) {
+    lerComoTexto(file).then((txt) => {
+      let c; try { c = JSON.parse(txt); } catch (e) { return toast("JSON inválido: " + file.name); }
+      if (!c || (!c._transparencia_map && !c.transparencia)) return toast(file.name + " não parece um catálogo do coletor.py.");
+      analiseDocs.catalogo = c;
+      const tmap = c._transparencia_map || {};
+      Object.keys(tmap).forEach((k) => { store.diag["_tr_" + k] = !!tmap[k]; });
+      salvar(); renderDiagnostico(); renderTransp();
+      toast("Catálogo do site aplicado: transparência pré-marcada (heurística — confira).");
+    });
+  }
+  function ligarUploadDocs(el) {
+    const dz = $("#dropzone", el), inp = $("#inp-docs", el);
+    if (!dz) return;
+    $("#btn-escolher", el).onclick = () => inp.click();
+    inp.onchange = () => adicionarArquivos(inp.files);
+    ["dragover", "dragenter"].forEach((ev) => dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.add("hover"); }));
+    ["dragleave", "drop"].forEach((ev) => dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.remove("hover"); }));
+    dz.addEventListener("drop", (e) => { if (e.dataTransfer && e.dataTransfer.files) adicionarArquivos(e.dataTransfer.files); });
+    $$("[data-rm]", el).forEach((b) => b.onclick = () => { analiseDocs.arquivos.splice(+b.dataset.rm, 1); renderDiagnostico(); });
+    const st = $("#site-txt", el);
+    if (st) st.onchange = () => { analiseDocs.siteTxt = st.value; renderDiagnostico(); };
+    const su = $("#site-url", el);
+    if (su) su.onchange = () => {
+      analiseDocs.siteUrl = su.value.trim();
+      const cmd = $("#cmd-coletor"); if (cmd) cmd.textContent = "python coletor.py --site " + (analiseDocs.siteUrl || "https://…");
+    };
+    const cc = $("#copia-coletor", el);
+    if (cc) cc.onclick = () => navigator.clipboard.writeText($("#cmd-coletor").textContent).then(() => toast("Comando copiado."));
+    const bb = $("#baixa-bat", el);
+    if (bb) bb.onclick = baixarBatColetor;
+    const bs = $("#btn-site-ia", el);
+    if (bs) bs.onclick = analisarSiteIA;
+    const br = $("#baixa-site-rel", el);
+    if (br) br.onclick = () => baixar("auditoria-site-rpps.md", store.diag["_site_rel"] || "");
+    const ba = $("#btn-analisar", el);
+    if (ba) ba.onclick = analisarDocumentos;
+  }
+
+  // ── Atalho .bat de varredura do site (dois cliques em vez de terminal) ──────
+  function baixarBatColetor() {
+    const su = $("#site-url");
+    const url = ((su && su.value.trim()) || analiseDocs.siteUrl || store.perfil.site || "").trim();
+    if (!url) { toast("Preencha a URL do site do RPPS primeiro."); if (su) su.focus(); return; }
+    let host = "site";
+    try { host = new URL(/^https?:/.test(url) ? url : "https://" + url).hostname.replace(/^www\./, ""); } catch (e) {}
+    const pastaSaida = "coleta-" + host.replace(/[^\w.-]+/g, "-");
+    // Se o app roda em file://, sabemos onde o coletor.py está; senão o .bat
+    // procura na própria pasta onde foi salvo.
+    let dirApp = "";
+    if (location.protocol === "file:") {
+      const p = decodeURIComponent(location.pathname).replace(/^\/+/, "").replace(/\//g, "\\");
+      dirApp = p.slice(0, p.lastIndexOf("\\"));
+    }
+    const bat = [
+      "@echo off",
+      "setlocal",
+      "rem Varredura gratuita do site do RPPS (Pro-Gestao) - gerado pelo app",
+      dirApp ? `set "PASTA=${dirApp}"` : `set "PASTA=%~dp0"`,
+      'if not exist "%PASTA%\\coletor.py" set "PASTA=%~dp0"',
+      'if not exist "%PASTA%\\coletor.py" (',
+      "  echo Nao encontrei coletor.py. Salve este arquivo na pasta pro-gestao do app e rode de novo.",
+      "  pause",
+      "  exit /b 1",
+      ")",
+      'cd /d "%PASTA%"',
+      "where python >nul 2>nul || (",
+      "  echo Python nao encontrado. Instale em https://python.org (marque 'Add to PATH') e rode de novo.",
+      "  pause",
+      "  exit /b 1",
+      ")",
+      `echo Varrendo ${url} ... (alguns minutos; zero tokens de IA)`,
+      `python coletor.py --site "${url}" --saida "${pastaSaida}"`,
+      "echo.",
+      `echo Concluido! Arraste no app: ${pastaSaida}\\catalogo-site.json + os PDFs de ${pastaSaida}\\docs-site\\`,
+      `start "" explorer "${pastaSaida}"`,
+      "pause",
+      "",
+    ].join("\r\n");
+    baixar("varrer-" + pastaSaida + ".bat", bat, "application/octet-stream");
+    toast("Atalho baixado — dê dois cliques nele (na pasta Downloads).");
+  }
+
+  // ── Auditoria do site com IA (web_fetch server-side — opcional, custa mais) ──
+  function promptSiteIA(url) {
+    const rol = PG.transparencia.map((t) => `${t.k}) ${t.t}`).join("\n");
+    return `Você é auditor do Pró-Gestão RPPS (Manual v${PG.versao}). Visite ${url} — site oficial do RPPS ${store.perfil.rppsNome || ""} — usando a ferramenta web_fetch.
+
+Tarefas:
+1. Navegue pelas seções de transparência, legislação, publicações e institucional (busque os links nas páginas que abrir).
+2. Verifique ITEM A ITEM o rol de transparência abaixo: publicado? em qual URL? com qual periodicidade aparente?
+3. ABRA os documentos publicados mais relevantes (política de investimentos, código de ética, regimentos, atas, avaliação atuarial, relatórios de governança/investimentos, planejamento) e avalie o conteúdo de cada um contra os requisitos do Pró-Gestão: o que o documento evidencia e o que falta ou precisa melhorar.
+4. Restrinja-se a páginas oficiais do RPPS/ente e aos documentos nelas linkados.
+
+ROL DE TRANSPARÊNCIA:
+${rol}
+
+Produza um RELATÓRIO em Markdown com: (1) tabela do rol a-r → situação/URL/observação; (2) seção por documento aberto → resumo, ações do Pró-Gestão que evidencia, lacunas; (3) achados gerais e o que não foi possível acessar.`;
+  }
+  async function analisarSiteIA() {
+    const chave = (localStorage.getItem("pg_apikey") || "").trim();
+    if (!chave) {
+      alert("Para auditar o site com IA, salve sua chave da Claude API no Painel (Ferramentas).\n\nAlternativa gratuita: python coletor.py --site <url> (varredura sem IA).");
+      location.hash = "painel"; return;
+    }
+    const su = $("#site-url");
+    const url = (su && su.value.trim()) || analiseDocs.siteUrl || store.perfil.site;
+    if (!url) return alert("Informe a URL do site do RPPS.");
+    if (!confirm("A IA vai navegar o site pelo servidor da Anthropic (até ~15 páginas/documentos) e auditar o rol de transparência e os documentos publicados.\n\nIsto consome mais tokens que o caminho gratuito do coletor.py. Continuar?")) return;
+    const st = $("#analise-status");
+    const setStatus = (t) => { if (st) st.textContent = t; };
+    try {
+      setStatus("auditando o site com IA… (pode levar alguns minutos)");
+      const tools = [{ type: "web_fetch_20260209", name: "web_fetch", max_uses: 15, max_content_tokens: 100000 }];
+      const msgs = [{ role: "user", content: promptSiteIA(url) }];
+      let rel = "", rodadas = 0;
+      for (;;) {
+        const res = await chamarClaude(null, (t) => setStatus("auditando… " + t.length + " caracteres do relatório"), { tools, messages: msgs, max_tokens: 16000 });
+        rel += res.texto;
+        if (res.stop_reason !== "pause_turn" || ++rodadas > 8) break;
+        msgs.push({ role: "assistant", content: res.blocos });
+        setStatus("continuando a navegação… (etapa " + (rodadas + 1) + ")");
+      }
+      store.diag["_site_rel"] = rel; salvar();
+      setStatus(""); renderDiagnostico();
+      toast("Auditoria do site concluída — clique em Analisar para consolidar no diagnóstico.");
+    } catch (e) {
+      setStatus("");
+      alert("Falha na auditoria do site: " + (e && e.message ? e.message : e) +
+        "\n\nAlternativa gratuita: python coletor.py --site " + url);
+    }
+  }
+
+  function promptAnalise() {
+    const rubrica = PG.acoes.map((a) => {
+      const ess = PG.essenciais.includes(a.id) ? " (ESSENCIAL)" : "";
+      const niv = a.uniforme ? "    Regra uniforme: " + a.niveis.I
+        : NIVEIS.map((r) => `    Nível ${r}: ${a.niveis[r]}`).join("\n");
+      return `- ${a.id} ${a.nome}${ess}\n${niv}`;
+    }).join("\n");
+    const transp = PG.transparencia.map((t) => `${t.k}: ${t.t}`).join("\n");
+    return `Você é auditor do Pró-Gestão RPPS (Manual v${PG.versao}). Avalie a documentação e o site do RPPS a seguir e determine, para CADA uma das 24 ações, o maior nível de aderência (0 a 4) efetivamente EVIDENCIADO pelo material — não presuma o que não está comprovado.
+
+Regras:
+- Requisitos acumulativos: para o Nível N, os anteriores também precisam estar atendidos.
+- nivel_sugerido = 0 quando não houver evidência de sequer o Nível I.
+- Seja conservador: evidência indireta/ambígua → confianca "media"/"baixa" e explique em lacunas o que falta comprovar.
+- Em "evidencias", cite o documento/trecho ou a seção do site que fundamenta o nível.
+- Em "lacunas", liste objetivamente o que falta para subir de nível.
+- Avalie também cada item do rol de Transparência (a-r) como publicado (true/false) conforme o site.
+
+RUBRICA DAS 24 AÇÕES:
+${rubrica}
+
+ROL DE TRANSPARÊNCIA (item: descrição):
+${transp}
+
+Responda ESTRITAMENTE no schema JSON solicitado.`;
+  }
+  const SCHEMA_ANALISE = {
+    type: "object", additionalProperties: false,
+    required: ["acoes", "transparencia"],
+    properties: {
+      acoes: {
+        type: "array", items: {
+          type: "object", additionalProperties: false,
+          required: ["id", "nivel_sugerido", "confianca", "justificativa", "evidencias", "lacunas"],
+          properties: {
+            id: { type: "string" },
+            nivel_sugerido: { type: "integer", minimum: 0, maximum: 4 },
+            confianca: { type: "string", enum: ["alta", "media", "baixa"] },
+            justificativa: { type: "string" },
+            evidencias: { type: "array", items: { type: "string" } },
+            lacunas: { type: "array", items: { type: "string" } },
+          },
+        },
+      },
+      transparencia: {
+        type: "array", items: {
+          type: "object", additionalProperties: false,
+          required: ["item", "publicado"],
+          properties: { item: { type: "string" }, publicado: { type: "boolean" } },
+        },
+      },
+    },
+  };
+
+  async function analisarDocumentos() {
+    const chave = (localStorage.getItem("pg_apikey") || "").trim();
+    if (!chave) {
+      alert("Para analisar dentro do app, salve sua chave da Claude API no Painel (seção Ferramentas).\n\nAlternativa sem chave no navegador: python analisador.py --docs <pasta> --site <url>");
+      location.hash = "painel"; return;
+    }
+    const st = $("#analise-status"), ba = $("#btn-analisar");
+    const setStatus = (t) => { if (st) st.textContent = t; };
+    ba.disabled = true;
+    try {
+      setStatus("lendo arquivos…");
+      const blocos = [];
+      for (const f of analiseDocs.arquivos) {
+        if (MIME_DOC[f.ext]) blocos.push({ type: "document", title: f.nome, source: { type: "base64", media_type: MIME_DOC[f.ext], data: await lerComoBase64(f.file) } });
+        else if (MIME_IMG[f.ext]) blocos.push({ type: "image", source: { type: "base64", media_type: MIME_IMG[f.ext], data: await lerComoBase64(f.file) } });
+        else { const t = await lerComoTexto(f.file); blocos.push({ type: "text", text: `### DOCUMENTO: ${f.nome}\n${t.slice(0, 60000)}` }); }
+      }
+      let corpo = promptAnalise();
+      if (analiseDocs.catalogo) {
+        const c = analiseDocs.catalogo;
+        const resumo = { site: c.site, transparencia: c.transparencia, arquivos: c.arquivos, nao_encontrados: c.nao_encontrados };
+        corpo += `\n\n=== CATÁLOGO DA VARREDURA AUTOMÁTICA DO SITE (coletor.py — heurístico, refine com os documentos) ===\n${JSON.stringify(resumo).slice(0, 20000)}`;
+      }
+      if (store.diag["_site_rel"]) corpo += `\n\n=== AUDITORIA DO SITE (IA server-side) ===\n${store.diag["_site_rel"].slice(0, 30000)}`;
+      if ((analiseDocs.siteTxt || "").trim()) corpo += `\n\n=== TEXTO DO SITE DO RPPS (colado) ===\n${analiseDocs.siteTxt.slice(0, 40000)}`;
+      blocos.push({ type: "text", text: corpo });
+
+      setStatus(`analisando ${analiseDocs.arquivos.length} documento(s)… (1 a 3 min)`);
+      const res = await chamarClaude(blocos, null, {
+        max_tokens: 32000,
+        output_config: { format: { type: "json_schema", schema: SCHEMA_ANALISE } },
+      });
+      let obj; try { obj = JSON.parse(res.texto); } catch (e) { throw new Error("resposta não-JSON da API."); }
+      const n = aplicarAnalise(obj);
+      analiseDocs.arquivos = []; // libera memória
+      renderDiagnostico(); renderPainel();
+      setStatus("");
+      toast(`Análise concluída: ${n} ações preenchidas. Revise as sugestões 🤖.`);
+    } catch (e) {
+      setStatus("");
+      alert("Falha na análise: " + (e && e.message ? e.message : e) +
+        "\n\nAlternativa: python analisador.py --docs <pasta> --site <url>");
+      ba.disabled = false;
+    }
+  }
+
+  // ── Render: Diagnóstico ───────────────────────────────────────────────────────
+  function renderDiagnostico() {
+    const el = $("#p-diagnostico");
+    const temIA = PG.acoes.some((a) => store.diag["_j_" + a.id]);
+    const arqs = analiseDocs.arquivos;
+    let html = `<div class="topo-aba"><h2>Diagnóstico das 24 ações</h2>
+      <p class="sub">Preencha do jeito mais fácil: <b>suba os documentos do RPPS</b> (o app verifica a conformidade), ou responda o <b>Assistente</b> (sim/não), ou marque à mão.</p>
+      <div class="upload-box">
+        <div class="upload-cab"><b>📎 Analisar documentos do RPPS</b>
+          <span class="sub">leis, portarias, políticas, atas, relatórios (PDF, imagem, .txt, .md) + o texto do site — a IA lê tudo e preenche o diagnóstico com conformidade, evidências e lacunas.</span></div>
+        <div class="dropzone" id="dropzone">
+          <input type="file" id="inp-docs" accept=".pdf,.png,.jpg,.jpeg,.txt,.md" multiple hidden>
+          <p>Arraste os arquivos aqui ou <button class="linkbtn" id="btn-escolher">escolher arquivos</button></p>
+          ${arqs.length ? `<ul class="arqs">${arqs.map((f, i) => `<li>${esc(f.nome)} <small>(${Math.round(f.tamanho / 1024)} KB)</small> <button class="rm" data-rm="${i}" title="remover">✕</button></li>`).join("")}</ul>` : ""}
+        </div>
+        <div class="site-linha">
+          <label class="site-url-lbl">Site do RPPS
+            <input type="url" id="site-url" placeholder="https://iprev.municipio.uf.gov.br" value="${esc(analiseDocs.siteUrl || store.perfil.site || "")}"></label>
+          <button class="btn" id="btn-site-ia" title="A IA navega o site pelo servidor da Anthropic e audita o rol a-r + documentos publicados. Consome mais tokens.">🌐 Auditar site com IA <small>(opcional · gasta mais)</small></button>
+        </div>
+        <p class="sub coleta-dica">💡 <b>Caminho barato (zero tokens):</b>
+          <button class="btn mini" id="baixa-bat">▶ Baixar atalho de varredura (.bat)</button>
+          — baixe e dê <b>dois cliques</b>: varre o site, cataloga a transparência (a-r) e baixa os PDFs pertinentes; depois arraste aqui o <b>catalogo-site.json</b> + os PDFs de <b>docs-site/</b>.
+          <br><small>(equivale a <code id="cmd-coletor">python coletor.py --site ${esc(analiseDocs.siteUrl || store.perfil.site || "https://…")}</code>
+          <button class="linkbtn" id="copia-coletor">copiar</button> — o navegador não pode varrer sites de terceiros nem rodar Python, por isso a varredura gratuita roda fora dele)</small></p>
+        ${analiseDocs.catalogo ? `<p class="sub">📋 Catálogo do site carregado (${esc(analiseDocs.catalogo.site || "")}): transparência pré-marcada; será usado como contexto na análise.</p>` : ""}
+        ${store.diag["_site_rel"] ? `<p class="sub">✅ Auditoria do site pela IA concluída — <button class="linkbtn" id="baixa-site-rel">baixar relatório (.md)</button>; será usada como contexto na análise.</p>` : ""}
+        <details class="site-fallback"><summary>ou cole o texto do site (fallback p/ sites que bloqueiam robôs)</summary>
+          <textarea id="site-txt" class="site-txt">${esc(analiseDocs.siteTxt || "")}</textarea></details>
+        <div class="upload-acoes">
+          <button class="btn primario" id="btn-analisar" ${arqs.length || (analiseDocs.siteTxt || "").trim() || analiseDocs.catalogo || store.diag["_site_rel"] ? "" : "disabled"}>🔎 Analisar e preencher diagnóstico</button>
+          <span class="sub" id="analise-status"></span>
+        </div>
+      </div>
+      <div class="import-bar">
+        <button class="btn" id="btn-assist2">🧭 Responder com o Assistente</button>
+        <label class="btn import-lbl">📥 Importar análise (analise.json)
+          <input type="file" id="imp-analise" accept="application/json,.json" hidden></label>
+        <span class="sub">O <code>analise.json</code> vem do <code>analisador.py</code> (útil p/ muitos PDFs e coleta automática de site).</span>
+        ${temIA ? `<button class="btn mini" id="limpa-ia">limpar sugestões da IA</button>` : ""}
+      </div></div>`;
+    for (const [dk, dnome] of Object.entries(PG.dimensoes)) {
+      const doDim = PG.acoes.filter((a) => a.dim === dk);
+      html += `<h3 class="dim">${dnome} <small>(${doDim.length} ações)</small></h3>`;
+      html += doDim.map(cardAcao).join("");
+    }
+    el.innerHTML = html;
+    $$(".acao", el).forEach(ligarCardAcao);
+    ligarUploadDocs(el);
+    $("#btn-assist2").onclick = abrirAssistente;
+    $("#imp-analise").onchange = (e) => importarAnalise(e.target.files[0]);
+    if ($("#limpa-ia")) $("#limpa-ia").onclick = () => {
+      PG.acoes.forEach((a) => delete store.diag["_j_" + a.id]); salvar(); renderDiagnostico();
+    };
+  }
+  function importarAnalise(file) {
+    if (!file) return;
+    const fr = new FileReader();
+    fr.onload = () => {
+      let d; try { d = JSON.parse(fr.result); } catch (e) { return alert("JSON inválido."); }
+      const n = aplicarAnalise(d);
+      renderDiagnostico(); renderPainel();
+      toast(`Análise importada: ${n} ações pré-preenchidas. Revise cada uma.`);
+    };
+    fr.readAsText(file);
+  }
+  // Aplica o resultado da análise (do arquivo .json ou da análise in-app) ao diagnóstico.
+  function aplicarAnalise(d) {
+    const acoes = (d && d.acoes) || [];
+    let n = 0;
+    acoes.forEach((x) => {
+      if (!x || !x.id) return;
+      if (typeof x.nivel_sugerido === "number") { store.diag[x.id] = x.nivel_sugerido; n++; }
+      store.diag["_j_" + x.id] = { confianca: x.confianca, justificativa: x.justificativa, evidencias: x.evidencias || [], lacunas: x.lacunas || [] };
+      delete store.diag["_duv_" + x.id];
+    });
+    let tmap = (d && d._transparencia_map) || null;
+    if (!tmap && d && Array.isArray(d.transparencia)) { // aceita o formato bruto (array item/publicado)
+      tmap = {};
+      d.transparencia.forEach((it) => { const m = /^\s*([a-r])\b/.exec(it.item || ""); if (m) tmap[m[1]] = !!it.publicado; });
+    }
+    if (tmap) Object.keys(tmap).forEach((k) => store.diag["_tr_" + k] = !!tmap[k]);
+    salvar();
+    return n;
+  }
+  function cardAcao(a) {
+    const ess = PG.essenciais.includes(a.id);
+    const disp = store.perfil.dispensaComite && a.id === "2.7";
+    const nv = nivelDe(a.id);
+    const ia = store.diag["_j_" + a.id];
+    return `<article class="acao" data-id="${a.id}">
+      <header>
+        <div class="tit"><b>${a.id}</b> ${a.nome} ${ess?'<span class="ess" title="Ação essencial">⭐</span>':""}
+          ${disp?'<span class="badge-disp">dispensada (art. 280)</span>':""}
+          ${ia?`<span class="ia-badge conf-${ia.confianca||"media"}" title="Sugestão da IA — revise">🤖 sugere ${romano[store.diag[a.id]||0]}</span>`:""}
+          ${store.diag["_duv_"+a.id]?'<span class="ia-badge conf-baixa" title="Você respondeu \'não sei\' no Assistente — confirme com documentos">🔶 verificar</span>':""}</div>
+        <div class="niv">
+          ${[0,1,2,3,4].map((L)=>`<button class="pn ${nv===L?"sel":""}" data-n="${L}" ${disp?"disabled":""}>${romano[L]}</button>`).join("")}
+        </div>
+      </header>
+      <p class="resumo">${a.resumo}</p>
+      ${ia?`<div class="ia-box"><b>🤖 Análise (confiança ${ia.confianca||"—"}):</b> ${esc(ia.justificativa||"")}
+        ${(ia.evidencias&&ia.evidencias.length)?`<div class="ia-sub"><b>Evidências:</b> ${ia.evidencias.map(esc).join(" · ")}</div>`:""}
+        ${(ia.lacunas&&ia.lacunas.length)?`<div class="ia-sub lac"><b>Lacunas:</b> ${ia.lacunas.map(esc).join(" · ")}</div>`:""}</div>`:""}
+      <button class="verreq">ver requisitos por nível ▾</button>
+      <div class="reqs" hidden>${a.uniforme
+        ? `<div class="req"><b>Regra uniforme (todos os níveis):</b> ${a.niveis.I}</div>`
+        : NIVEIS.map((r)=>`<div class="req ${nv>=(NIVEIS.indexOf(r)+1)?"feito":""}"><b>Nível ${r}:</b> ${a.niveis[r]}</div>`).join("")}
+        ${a.nota?`<div class="req nota">ℹ ${a.nota}</div>`:""}</div>
+    </article>`;
+  }
+  const esc = (s) => (s || "").toString().replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+  function ligarCardAcao(card) {
+    const id = card.dataset.id;
+    $$(".pn", card).forEach((b) => b.onclick = () => {
+      store.diag[id] = +b.dataset.n;
+      delete store.diag["_duv_" + id]; // escolha manual resolve a dúvida do Assistente
+      salvar();
+      renderDiagnostico();
+    });
+    $(".verreq", card).onclick = (e) => { const r = $(".reqs", card); r.hidden = !r.hidden; e.target.textContent = r.hidden ? "ver requisitos por nível ▾" : "ocultar requisitos ▴"; };
+  }
+
+  // ── Render: Nível / lacunas ───────────────────────────────────────────────────
+  function renderNivel() {
+    const el = $("#p-nivel");
+    const nc = nivelCertificavel();
+    let html = `<div class="topo-aba"><h2>Nível alcançável e regra de certificação</h2></div>
+      <div class="card"><p>Regra (item 2.2.3): a certificação é o <b>nível mais simples</b> dentre os atingidos — vale o maior nível <b>L</b> em que pelo menos o limiar de ações atinge L <b>e</b> todas as 13 ações essenciais atingem L. ${store.perfil.usaTransicao?'<b>Regra de transição aplicada</b> (nota ISP '+(store.perfil.ispNota||"—")+').':""}</p>
+      <p class="destaque-linha">Resultado: <span class="gauge-mini n${nc}">${nc?"Nível "+romano[nc]:"Não certificável"}</span></p></div>`;
+    for (let L = 1; L <= 4; L++) {
+      const av = avaliaNivel(L);
+      const lac = lacunasPara(L);
+      html += `<details class="niv-det" ${L===Math.max(1,nc+1)?"open":""}>
+        <summary><b>Nível ${romano[L]}</b> — ${av.countGeL}/${av.limiar} ações · ${av.essFalta.length} essencial(is) pendente(s)
+          <span class="tag ${av.ok?"ok":"pend"}">${av.ok?"atingível":"pendente"}</span></summary>
+        ${lac.pendentes.length===0?'<p class="sub">Todas as ações já atingem este nível. ✅</p>':
+          `<table class="tbl"><thead><tr><th>Ação</th><th>Atual</th><th>Falta para o Nível ${romano[L]}</th></tr></thead><tbody>
+          ${lac.pendentes.map((x)=>`<tr class="${PG.essenciais.includes(x.acao.id)?"is-ess":""}">
+            <td><b>${x.acao.id}</b> ${x.acao.nome} ${PG.essenciais.includes(x.acao.id)?"⭐":""}</td>
+            <td>${romano[x.de]}</td><td>${x.req}</td></tr>`).join("")}
+          </tbody></table>`}
+      </details>`;
+    }
+    el.innerHTML = html;
+  }
+
+  // ── Render: Plano de Trabalho ─────────────────────────────────────────────────
+  function renderPlano() {
+    const el = $("#p-plano");
+    const L = store.perfil.alvo || 1;
+    const lac = lacunasPara(L);
+    let html = `<div class="topo-aba"><h2>Plano de Trabalho — Nível ${romano[L]}</h2>
+      <p class="sub">Ações pendentes para o nível-alvo (ajuste o alvo no Painel). Preencha responsáveis e prazos e exporte.</p>
+      <div class="cta"><button class="btn" id="exp-plano">⬇ Exportar Plano (.md)</button>
+      <button class="btn" id="exp-csv">⬇ Exportar tarefas (.csv)</button></div></div>`;
+    if (lac.pendentes.length === 0) {
+      html += `<div class="card ok-card">✅ Nenhuma pendência para o Nível ${romano[L]}. O RPPS já reúne as condições — avance para a contratação da entidade certificadora (aba Roteiro).</div>`;
+    } else {
+      html += `<div class="plano-lista">` + lac.pendentes.map((x, i) => {
+        const a = x.acao;
+        return `<article class="tarefa" data-id="${a.id}">
+          <div class="t-cab"><b>${i+1}. ${a.id}</b> ${a.nome} ${PG.essenciais.includes(a.id)?"⭐":""}
+            <span class="dim-tag">${PG.dimensoes[a.dim]}</span></div>
+          <div class="t-req">${x.req}</div>
+          <div class="t-form">
+            <label>Responsável <input data-t="resp" data-id="${a.id}" value="${(store.diag["_r_"+a.id]||"")}"></label>
+            <label>Prazo <input type="date" data-t="prazo" data-id="${a.id}" value="${(store.diag["_p_"+a.id]||"")}"></label>
+            <label>Situação
+              <select data-t="sit" data-id="${a.id}">
+                ${["A iniciar","Em andamento","Concluído"].map((s)=>`<option ${(store.diag["_s_"+a.id]||"A iniciar")===s?"selected":""}>${s}</option>`).join("")}
+              </select></label>
+            <button class="btn mini" data-art="${a.id}">Gerar artefato ▸</button>
+          </div>
+        </article>`;
+      }).join("") + `</div>`;
+    }
+    el.innerHTML = html;
+    $$("[data-t]", el).forEach((inp) => inp.onchange = () => {
+      const pre = { resp: "_r_", prazo: "_p_", sit: "_s_" }[inp.dataset.t];
+      store.diag[pre + inp.dataset.id] = inp.value; salvar();
+    });
+    $$("[data-art]", el).forEach((b) => b.onclick = () => { location.hash = "artefatos"; setTimeout(()=>selecionarArtefato(b.dataset.art), 60); });
+    if ($("#exp-plano")) $("#exp-plano").onclick = exportarPlanoMD;
+    if ($("#exp-csv")) $("#exp-csv").onclick = exportarPlanoCSV;
+  }
+
+  // ── Render: Transparência ─────────────────────────────────────────────────────
+  function renderTransp() {
+    const el = $("#p-transp");
+    const feitos = PG.transparencia.filter((t) => store.diag["_tr_" + t.k]).length;
+    el.innerHTML = `<div class="topo-aba"><h2>Checklist de Transparência (ação 2.8)</h2>
+      <p class="sub">Itens obrigatórios de publicação no site do RPPS — ${feitos}/${PG.transparencia.length} publicados.</p>
+      <div class="cta"><button class="btn" id="exp-transp">⬇ Exportar checklist (.md)</button>
+      ${store.diag["_site_rel"] ? `<button class="btn" id="transp-site-rel">⬇ Auditoria do site (IA) (.md)</button>` : ""}</div></div>
+      <div class="check-lista">${PG.transparencia.map((t)=>`
+        <label class="check-item"><input type="checkbox" data-tr="${t.k}" ${store.diag["_tr_"+t.k]?"checked":""}>
+          <span><b>${t.k})</b> ${t.t}</span></label>`).join("")}</div>`;
+    $$("[data-tr]", el).forEach((c) => c.onchange = () => { store.diag["_tr_" + c.dataset.tr] = c.checked; salvar(); renderTransp(); });
+    $("#exp-transp").onclick = () => baixar("checklist-transparencia.md",
+      `# Checklist de Transparência — ${store.perfil.rppsNome || "RPPS"}\n\n` +
+      PG.transparencia.map((t) => `- [${store.diag["_tr_" + t.k] ? "x" : " "}] ${t.k}) ${t.t}`).join("\n") + "\n");
+    if ($("#transp-site-rel")) $("#transp-site-rel").onclick = () => baixar("auditoria-site-rpps.md", store.diag["_site_rel"] || "");
+  }
+
+  // ── Render: Artefatos (geradores de minutas) ──────────────────────────────────
+  function renderArtefatos() {
+    const el = $("#p-artefatos");
+    el.innerHTML = `<div class="topo-aba"><h2>Geradores de artefatos e minutas</h2>
+      <p class="sub">Selecione uma ação para gerar um documento-base (mapeamento, política, minuta de lei, relatório, checklist) já preenchido com os dados do RPPS. Edite antes de usar.</p></div>
+      <div class="art-wrap">
+        <div class="art-sel">${Object.entries(PG.dimensoes).map(([dk,dn])=>`
+          <div class="art-grupo"><h4>${dn}</h4>${PG.acoes.filter((a)=>a.dim===dk).map((a)=>
+            `<button class="art-btn" data-id="${a.id}"><b>${a.id}</b> ${a.artefato.titulo}</button>`).join("")}</div>`).join("")}
+          <div class="art-grupo"><h4>Adesão</h4>
+            <button class="art-btn" data-id="_termo"><b>—</b> Termo de Adesão (Anexo 2)</button>
+            <button class="art-btn" data-id="_planotrab"><b>—</b> Plano de Trabalho completo</button></div>
+        </div>
+        <div class="art-view">
+          <div id="art-nota" class="art-nota"></div>
+          <div id="art-preview" class="art-preview">Selecione um item à esquerda.</div>
+          <div class="cta" id="art-actions" hidden>
+            <button class="btn primario" id="art-ia" hidden>🤖 Gerar minuta completa (IA)</button>
+            <button class="btn" id="art-word">⬇ Word (.doc)</button>
+            <button class="btn" id="art-down">⬇ .md</button>
+            <button class="btn" id="art-copy">Copiar</button></div></div>
+      </div>`;
+    $$(".art-btn", el).forEach((b) => b.onclick = () => selecionarArtefato(b.dataset.id));
+  }
+  let artefatoAtual = null;
+  function selecionarArtefato(id) {
+    $$(".art-btn").forEach((b) => b.classList.toggle("sel", b.dataset.id === id));
+    const iaMd = store.diag["_ia_md_" + id];
+    const md = iaMd || gerarArtefato(id);
+    artefatoAtual = { id, md, nome: nomeArquivo(id) };
+    const pv = $("#art-preview");
+    if (pv) { pv.textContent = md; $("#art-actions").hidden = false; }
+    const podeIA = id !== "_termo" && id !== "_planotrab";
+    const bIA = $("#art-ia");
+    if (bIA) {
+      bIA.hidden = !podeIA; bIA.disabled = false;
+      bIA.textContent = iaMd ? "🤖 Regenerar minuta (IA)" : "🤖 Gerar minuta completa (IA)";
+      bIA.onclick = () => gerarMinutaIA(id);
+    }
+    const nota = $("#art-nota");
+    if (nota) nota.textContent = !podeIA ? "" : (iaMd
+      ? "✅ Minuta completa gerada por IA — revisar (inclusive juridicamente) antes de aprovar."
+      : "Este é o modelo-base. Clique em \"Gerar minuta completa (IA)\" para o texto integral já adaptado ao RPPS.");
+    $("#art-copy") && ($("#art-copy").onclick = () => navigator.clipboard.writeText(artefatoAtual.md).then(() => toast("Copiado.")));
+    $("#art-down") && ($("#art-down").onclick = () => baixar(artefatoAtual.nome, artefatoAtual.md));
+    $("#art-word") && ($("#art-word").onclick = () => baixarDoc(artefatoAtual.nome.replace(/\.md$/, ""), artefatoAtual.md));
+  }
+
+  // ── Geração de minuta completa com IA (Claude API direto do navegador) ───────
+  const TIPO_INSTRUCAO = {
+    lei: "Redija como MINUTA DE ATO NORMATIVO (lei/decreto/resolução/regimento, conforme o caso), em artigos, parágrafos e incisos, com ementa e cláusula de vigência, seguindo a técnica legislativa brasileira (LC 95/1998).",
+    politica: "Redija como POLÍTICA INSTITUCIONAL completa, em seções numeradas (finalidade, abrangência, princípios, responsabilidades, procedimentos, publicação e revisão, aprovação).",
+    processo: "Redija como MANUAL DE PROCESSOS completo: para CADA área/processo exigido no nível-alvo, produza a ficha completa (objetivo, entradas, etapas sequenciais numeradas com responsável por etapa, saídas, base legal, pontos críticos, indicadores). Inclua fluxo textual passo a passo.",
+    controle: "Redija como DOCUMENTO DE CONTROLE operacional completo (modelo de relatório/planilha com todas as colunas e seções, instruções de preenchimento e rotina de atualização).",
+    documento: "Redija como DOCUMENTO INSTITUCIONAL completo, em seções numeradas, com todo o conteúdo exigido pela ação.",
+    checklist: "Redija como CHECKLIST OPERACIONAL completo, item a item, com instrução prática de como cumprir cada item e onde publicá-lo.",
+  };
+  function promptMinuta(a) {
+    const p = store.perfil;
+    const alvo = p.alvo || 1;
+    const ia = store.diag["_j_" + a.id] || null;
+    const nivTxt = a.uniforme ? a.niveis.I : NIVEIS.map((r) => `- Nível ${r}: ${a.niveis[r]}`).join("\n");
+    const ctx = ia ? `\nCONTEXTO JÁ LEVANTADO SOBRE ESTE RPPS (da análise documental):\n- Situação: ${ia.justificativa || ""}\n- Evidências existentes: ${(ia.evidencias || []).join("; ") || "—"}\n- Lacunas apontadas: ${(ia.lacunas || []).join("; ") || "—"}\n` : "";
+    const ente = `${p.enteNome || "[ENTE]"} — ${p.municipio || "[MUNICÍPIO]"}/${p.uf || "UF"}`;
+    const ug = (p.rppsNome || "[UNIDADE GESTORA DO RPPS]") + (p.rppsCnpj ? ` (CNPJ ${p.rppsCnpj})` : "");
+    return `Você é consultor especialista em certificação Pró-Gestão RPPS (Manual v${PG.versao}) atendendo um RPPS de equipe reduzida e sem capacitação prévia. Redija o documento COMPLETO e pronto para adaptação, que permita a este RPPS atender ao NÍVEL ${romano[alvo]} da ação ${a.id} — ${a.nome}.
+
+RPPS: ${ug}
+Ente federativo: ${ente}
+Documento a produzir: ${a.artefato.titulo}
+
+REQUISITOS DA AÇÃO (acumulados por nível — o documento deve satisfazer até o Nível ${romano[alvo]}):
+${nivTxt}
+${ctx}
+INSTRUÇÕES DE FORMA:
+- ${TIPO_INSTRUCAO[a.artefato.tipo] || TIPO_INSTRUCAO.documento}
+- Português formal do serviço público brasileiro. Texto INTEGRAL — não use placeholders genéricos como "descreva aqui".
+- NÃO invente números, valores, nomes ou datas internas: onde depender de dado do RPPS, escreva [PREENCHER: descrição exata do que inserir].
+- Cite a base normativa pertinente (Portaria MTP 1.467/2022, Lei 9.717/1998, Resolução CMN 5.272/2025, LC 95/1998 etc.) quando couber.
+- Estruture em Markdown (títulos #/##/###, listas, tabelas | quando úteis).
+- Encerre com a seção "## Evidências a anexar para a auditoria de certificação" e a seção "## Passo a passo de implantação" com 4-8 passos práticos (o que fazer, quem faz, em quanto tempo).
+
+Produza apenas o documento, sem comentários fora dele.`;
+  }
+  // content: string (texto) OU array de blocos (documentos + texto); ou use
+  // opts.messages (conversa completa, p/ retomada de pause_turn).
+  // opts: { max_tokens, output_config (JSON schema), tools (ex.: web_fetch), messages }
+  // Retorna { texto, blocos, stop_reason } — blocos reconstruídos do SSE
+  // permitem reenviar a resposta do assistente (retomada de server tools).
+  async function chamarClaude(content, onDelta, opts) {
+    opts = opts || {};
+    const chave = (localStorage.getItem("pg_apikey") || "").trim();
+    const body = {
+      model: "claude-opus-4-8", max_tokens: opts.max_tokens || 12000, stream: true,
+      thinking: { type: "adaptive" },
+      messages: opts.messages || [{ role: "user", content: content }],
+    };
+    if (opts.output_config) body.output_config = opts.output_config;
+    if (opts.tools) body.tools = opts.tools;
+    const r = await fetch("https://api.anthropic.com/v1/messages", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-api-key": chave,
+        "anthropic-version": "2023-06-01",
+        "anthropic-dangerous-direct-browser-access": "true",
+      },
+      body: JSON.stringify(body),
+    });
+    if (!r.ok) throw new Error("HTTP " + r.status + " — " + (await r.text()).slice(0, 300));
+    const reader = r.body.getReader();
+    const dec = new TextDecoder();
+    let buf = "", texto = "", stop = null;
+    const blocos = [];
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let i;
+      while ((i = buf.indexOf("\n")) >= 0) {
+        const linha = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
+        if (!linha.startsWith("data:")) continue;
+        const d = linha.slice(5).trim();
+        if (!d || d === "[DONE]") continue;
+        let ev; try { ev = JSON.parse(d); } catch (e) { continue; }
+        if (ev.type === "content_block_start") {
+          blocos[ev.index] = ev.content_block ? JSON.parse(JSON.stringify(ev.content_block)) : {};
+        } else if (ev.type === "content_block_delta" && ev.delta) {
+          const b = blocos[ev.index] || (blocos[ev.index] = {});
+          const dl = ev.delta;
+          if (dl.type === "text_delta") { b.text = (b.text || "") + dl.text; texto += dl.text; if (onDelta) onDelta(texto); }
+          else if (dl.type === "input_json_delta") b._pj = (b._pj || "") + (dl.partial_json || "");
+          else if (dl.type === "thinking_delta") b.thinking = (b.thinking || "") + (dl.thinking || "");
+          else if (dl.type === "signature_delta") b.signature = dl.signature;
+        } else if (ev.type === "content_block_stop") {
+          const b = blocos[ev.index];
+          if (b && b._pj !== undefined) { try { b.input = JSON.parse(b._pj || "{}"); } catch (e) { b.input = {}; } delete b._pj; }
+        } else if (ev.type === "message_delta" && ev.delta && ev.delta.stop_reason) {
+          stop = ev.delta.stop_reason;
+          if (stop === "refusal") throw new Error("A API recusou a solicitação.");
+        }
+      }
+    }
+    if (!texto && stop !== "pause_turn") throw new Error("Resposta vazia da API.");
+    return { texto, blocos: blocos.filter(Boolean), stop_reason: stop };
+  }
+  async function gerarMinutaIA(id) {
+    const chave = (localStorage.getItem("pg_apikey") || "").trim();
+    if (!chave) {
+      alert("Para gerar dentro do app, salve sua chave da Claude API no Painel (seção Ferramentas).\n\nAlternativa sem chave no navegador: gerar o kit completo em lote com gerador.py.");
+      location.hash = "painel"; return;
+    }
+    const a = PG.acoes.find((x) => x.id === id);
+    if (!a) return;
+    const pv = $("#art-preview");
+    const bIA = $("#art-ia");
+    bIA.disabled = true; bIA.textContent = "🤖 Gerando… (1 a 3 min)";
+    pv.textContent = "Gerando a minuta completa com a Claude API…\n";
+    try {
+      const res = await chamarClaude(promptMinuta(a), (t) => { pv.textContent = t; pv.scrollTop = pv.scrollHeight; });
+      store.diag["_ia_md_" + id] = res.texto; salvar();
+      toast("Minuta gerada — revise antes de aprovar.");
+    } catch (e) {
+      pv.textContent = "Falha ao gerar: " + (e && e.message ? e.message : e) +
+        "\n\nAlternativa: python gerador.py --diagnostico diagnostico.json --acao " + id + " (não depende do navegador).";
+      bIA.disabled = false; bIA.textContent = "🤖 Tentar novamente";
+      return;
+    }
+    selecionarArtefato(id);
+  }
+  function nomeArquivo(id) {
+    if (id === "_termo") return "termo-adesao-progestao.md";
+    if (id === "_planotrab") return "plano-de-trabalho-progestao.md";
+    return "artefato-" + id + ".md";
+  }
+
+  // ── Geradores de conteúdo ─────────────────────────────────────────────────────
+  function cab() {
+    const p = store.perfil;
+    return `> **Ente:** ${p.enteNome || "[ENTE]"} — ${p.municipio || "[MUNICÍPIO]"}/${p.uf}\n` +
+      `> **Unidade Gestora (RPPS):** ${p.rppsNome || "[RPPS]"}` + (p.rppsCnpj ? ` (CNPJ ${p.rppsCnpj})` : "") + `\n` +
+      `> **Documento gerado pelo app Pró-Gestão RPPS (Manual v${PG.versao}).** Minuta editável — revisar antes de aprovar.\n`;
+  }
+  function gerarArtefato(id) {
+    if (id === "_termo") return gerarTermo();
+    if (id === "_planotrab") return gerarPlanoTrabalhoDoc();
+    const a = PG.acoes.find((x) => x.id === id);
+    if (!a) return "";
+    const t = a.artefato.tipo;
+    if (t === "processo") return gerProcesso(a);
+    if (t === "politica") return gerPolitica(a);
+    if (t === "lei") return gerLei(a);
+    if (t === "checklist") return gerChecklist(a);
+    return gerDocumento(a); // documento / controle
+  }
+  function niveisMd(a) {
+    if (a.uniforme) return `**Regra uniforme (todos os níveis):** ${a.niveis.I}\n`;
+    return NIVEIS.map((r) => `- **Nível ${r}:** ${a.niveis[r]}`).join("\n") + "\n";
+  }
+  function gerDocumento(a) {
+    return `# ${a.artefato.titulo}\n### Ação ${a.id} — ${a.nome}\n\n${cab()}\n## 1. Objetivo\n${a.resumo}\n\n` +
+      `## 2. Requisitos do Pró-Gestão por nível de aderência\n${niveisMd(a)}\n` +
+      `## 3. Situação atual\n- Nível atingido hoje: **${romano[nivelDe(a.id)]}**\n- Nível-alvo: **${romano[store.perfil.alvo||1]}**\n\n` +
+      `## 4. Conteúdo (preencher)\n_[Descreva aqui o conteúdo exigido pela ação, conforme o nível-alvo acima.]_\n\n` +
+      `## 5. Responsáveis e prazos\n| Etapa | Responsável | Prazo |\n|---|---|---|\n| Elaboração |  |  |\n| Aprovação |  |  |\n| Publicação/divulgação |  |  |\n\n` +
+      `## 6. Evidências para a auditoria\n- [ ] Documento aprovado e datado\n- [ ] Publicação/divulgação comprovada\n- [ ] Registro em ata (quando aplicável)\n`;
+  }
+  function gerProcesso(a) {
+    const areas = a.id === "1.1" ? "mapeamento" : "manualização (POP)";
+    return `# ${a.artefato.titulo}\n### Ação ${a.id} — ${a.nome}\n\n${cab()}\n` +
+      `## Áreas exigidas por nível\n${niveisMd(a)}\n` +
+      `## Modelo de ${areas} — por processo\nPreencher uma ficha por processo de cada área obrigatória (Anexo 7 do Manual):\n\n` +
+      `### Ficha de processo\n| Campo | Preenchimento |\n|---|---|\n| Área (Anexo 7) |  |\n| Nome do processo |  |\n| Objetivo |  |\n| Entradas (insumos) |  |\n| Etapas / atividades (sequência) |  |\n| Responsáveis por etapa |  |\n| Saídas (produtos) |  |\n| Base legal / normativa |  |\n| Pontos críticos / riscos |  |\n| Indicadores |  |\n${a.id==="1.2"?"| Padrão de desempenho / prazo |  |\n| Controle de versão / revisão |  |\n":""}\n` +
+      `## Áreas a cobrir (marque conforme o nível-alvo)\n- [ ] Benefícios\n- [ ] Arrecadação\n- [ ] Investimentos\n- [ ] Compensação Previdenciária\n- [ ] Atendimento\n- [ ] Financeira\n- [ ] +2 processos de áreas distintas (Administrativa/Atuarial/Jurídica/TI) — Nível IV\n`;
+  }
+  function gerPolitica(a) {
+    return `# ${a.artefato.titulo}\n### Ação ${a.id} — ${a.nome}\n\n${cab()}\n` +
+      `## Requisitos por nível\n${niveisMd(a)}\n` +
+      `## 1. Finalidade e abrangência\n_[Objetivo da política e a quem se aplica.]_\n\n` +
+      `## 2. Princípios e diretrizes\n_[Diretrizes gerais, base legal/normativa aplicável.]_\n\n` +
+      `## 3. Responsabilidades\n_[Áreas e responsáveis.]_\n\n` +
+      `## 4. Procedimentos\n_[Detalhamento operacional conforme o nível-alvo (${romano[store.perfil.alvo||1]}).]_\n\n` +
+      `## 5. Publicação e revisão\n- Publicação no site do RPPS: ${store.perfil.site || "[URL]"}\n- Periodicidade de revisão: _[definir]_\n\n` +
+      `## 6. Aprovação\n${assinaturas()}\n`;
+  }
+  function gerLei(a) {
+    return `# MINUTA — ${a.artefato.titulo}\n### Ação ${a.id} — ${a.nome}\n\n${cab()}\n` +
+      `> ⚠ Minuta de ato normativo. Adequar à técnica legislativa local e ao ordenamento do ente antes de encaminhar.\n\n` +
+      `## Requisitos do Pró-Gestão a contemplar\n${niveisMd(a)}\n---\n\n` +
+      `**PROJETO DE LEI Nº ____/${new Date().getFullYear()}** (ou Decreto/Resolução, conforme o caso)\n\n` +
+      `_Dispõe sobre ${a.nome.toLowerCase()} no âmbito do ${store.perfil.rppsNome || "RPPS"} do Município de ${store.perfil.municipio || "[MUNICÍPIO]"}/${store.perfil.uf}._\n\n` +
+      `**Art. 1º** Esta norma disciplina ${a.nome.toLowerCase()}, observadas as diretrizes do Pró-Gestão RPPS (Manual v${PG.versao}) e a Portaria MTP nº 1.467/2022.\n\n` +
+      `**Art. 2º** _[Composição / atribuições / requisitos — detalhar conforme o nível-alvo ${romano[store.perfil.alvo||1]}.]_\n\n` +
+      `**Art. 3º** _[Mandato, recondução, quórum, periodicidade de reuniões, quando aplicável.]_\n\n` +
+      `**Art. 4º** Esta norma entra em vigor na data de sua publicação.\n\n${assinaturas()}\n`;
+  }
+  function gerChecklist(a) {
+    if (a.id === "2.8") return `# ${a.artefato.titulo}\n\n${cab()}\n` +
+      PG.transparencia.map((t) => `- [${store.diag["_tr_" + t.k] ? "x" : " "}] ${t.k}) ${t.t}`).join("\n") + "\n";
+    return gerDocumento(a);
+  }
+  function assinaturas() {
+    const p = store.perfil;
+    return `\n${p.municipio || "[Município]"}/${p.uf}, ____ de __________ de ${new Date().getFullYear()}.\n\n` +
+      `______________________________\n${p.respEnte || "[Responsável do ente]"} — ${p.respEnteCargo}\n\n` +
+      `______________________________\n${p.respUG || "[Responsável da UG]"} — ${p.respUGCargo}\n`;
+  }
+  function gerarTermo() {
+    const p = store.perfil;
+    return `# Termo de Adesão ao Pró-Gestão RPPS (Anexo 2 — Manual v${PG.versao})\n\n` +
+      `## Ente Federativo\n- Nome: ${p.enteNome || "[ENTE]"}\n- CNPJ: ${p.enteCnpj || "[CNPJ]"}\n- Município/UF: ${p.municipio || "[MUNICÍPIO]"}/${p.uf}\n- Responsável legal: ${p.respEnte || "[NOME]"} — ${p.respEnteCargo}\n\n` +
+      `## Unidade Gestora do RPPS\n- Nome: ${p.rppsNome || "[RPPS]"}\n- CNPJ: ${p.rppsCnpj || "[CNPJ]"}\n- Responsável legal: ${p.respUG || "[NOME]"} — ${p.respUGCargo}\n\n` +
+      `Os representantes legais acima resolvem aderir ao Programa de Certificação Institucional e Modernização da Gestão dos RPPS — Pró-Gestão RPPS (art. 236 da Portaria MTP nº 1.467/2022), comprometendo-se a adotar as providências para obtenção da certificação institucional no prazo de até 3 (três) anos.\n\n` +
+      `> Após assinado, enviar à SRPC pelo Cadprev (Cadastros → Adesão ao Pró-Gestão → Anexar Termo de Adesão).\n${assinaturas()}`;
+  }
+  function gerarPlanoTrabalhoDoc() {
+    const L = store.perfil.alvo || 1;
+    const lac = lacunasPara(L);
+    const p = store.perfil;
+    let md = `# Plano de Trabalho — Pró-Gestão RPPS (Nível-alvo ${romano[L]})\n\n${cab()}\n` +
+      `## Situação atual\n- Nível certificável hoje: **${nivelCertificavel() ? "Nível " + romano[nivelCertificavel()] : "Não certificável"}**\n- Ações no nível-alvo: **${lac.av.countGeL}/${lac.av.limiar}**\n- Ações essenciais pendentes: **${lac.av.essFalta.length}**\n\n` +
+      `## Cronograma de ações pendentes\n| # | Ação | Dimensão | O que falta | Responsável | Prazo | Situação |\n|---|---|---|---|---|---|---|\n`;
+    lac.pendentes.forEach((x, i) => {
+      md += `| ${i + 1} | ${x.acao.id} ${x.acao.nome} | ${PG.dimensoes[x.acao.dim]} | ${x.req.replace(/\n/g, " ")} | ${store.diag["_r_" + x.acao.id] || ""} | ${store.diag["_p_" + x.acao.id] || ""} | ${store.diag["_s_" + x.acao.id] || "A iniciar"} |\n`;
+    });
+    if (!lac.pendentes.length) md += `| — | Nenhuma pendência | — | — | — | — | Concluído |\n`;
+    md += `\n## Roteiro de implantação (item 2.3.1)\n${PG.roteiro.map((r, i) => `${i + 1}. ${r}`).join("\n")}\n`;
+    return md;
+  }
+
+  // ── Render: Dossiê de evidências ─────────────────────────────────────────────
+  function renderDossie() {
+    const el = $("#p-dossie"); if (!el) return;
+    const L = store.perfil.alvo || 1;
+    const pend = PG.acoes.filter((a) => nivelEfetivo(a.id) < L).length;
+    el.innerHTML = `<div class="topo-aba"><h2>Dossiê de evidências — Nível ${romano[L]}</h2>
+      <p class="sub">O que a entidade certificadora vai pedir na auditoria, ação por ação. ${pend ? `<b>${pend}</b> ação(ões) ainda pendente(s) — os documentos podem ser gerados na aba Artefatos.` : "Todas as ações no nível — junte os anexos e agende a auditoria."}</p>
+      <div class="cta"><button class="btn primario" id="dossie-doc">⬇ Baixar dossiê (Word)</button>
+      <button class="btn" id="dossie-md">⬇ Baixar (.md)</button></div></div>` +
+      Object.entries(PG.dimensoes).map(([dk, dn]) => {
+        const doDim = PG.acoes.filter((a) => a.dim === dk);
+        return `<h3 class="dim">${dn}</h3><table class="tbl dossie-tbl"><thead><tr>
+          <th>Ação</th><th>Atual</th><th>Status</th><th>Documento-entregável</th><th>Evidências a anexar</th><th></th></tr></thead><tbody>` +
+          doDim.map((a) => {
+            const at = nivelEfetivo(a.id), ok = at >= L;
+            const disp = store.perfil.dispensaComite && a.id === "2.7";
+            return `<tr class="${ok ? "" : "row-pend"}">
+              <td><b>${a.id}</b> ${a.nome} ${PG.essenciais.includes(a.id) ? "⭐" : ""}${disp ? " <small>(dispensada)</small>" : ""}</td>
+              <td>${romano[Math.min(at, 4)]}</td>
+              <td><span class="tag ${ok ? "ok" : "pend"}">${ok ? "OK" : "pendente"}</span></td>
+              <td>${a.artefato.titulo}</td>
+              <td><ul class="evid">${(PG.evidencias_auditoria[a.id] || []).map((e) => `<li>${e}</li>`).join("")}</ul></td>
+              <td>${disp ? "" : `<button class="btn mini" data-art="${a.id}">minuta ▸</button>`}</td></tr>`;
+          }).join("") + `</tbody></table>`;
+      }).join("");
+    $$("[data-art]", el).forEach((b) => b.onclick = () => { location.hash = "artefatos"; setTimeout(() => selecionarArtefato(b.dataset.art), 60); });
+    $("#dossie-doc").onclick = () => baixarDoc("dossie-evidencias-progestao", gerarDossieMd(), "Dossiê de Evidências — Pró-Gestão RPPS");
+    $("#dossie-md").onclick = () => baixar("dossie-evidencias.md", gerarDossieMd());
+  }
+  function gerarDossieMd() {
+    const L = store.perfil.alvo || 1;
+    const p = store.perfil;
+    let md = `# Dossiê de Evidências — Pró-Gestão RPPS (Nível-alvo ${romano[L]})\n\n` +
+      `**RPPS:** ${p.rppsNome || "[RPPS]"} · **Ente:** ${p.enteNome || "[ENTE]"} — ${p.municipio || ""}/${p.uf}\n\n` +
+      `| Ação | Dimensão | Atual | Status | Documento | Evidências a anexar |\n|---|---|---|---|---|---|\n`;
+    PG.acoes.forEach((a) => {
+      const at = nivelEfetivo(a.id);
+      md += `| ${a.id} ${a.nome}${PG.essenciais.includes(a.id) ? " ⭐" : ""} | ${PG.dimensoes[a.dim]} | ${romano[Math.min(at, 4)]} | ${at >= L ? "OK" : "PENDENTE"} | ${a.artefato.titulo} | ${(PG.evidencias_auditoria[a.id] || []).join("; ")} |\n`;
+    });
+    md += `\n## Rol de Transparência (ação 2.8)\n` +
+      PG.transparencia.map((t) => `- [${store.diag["_tr_" + t.k] ? "x" : " "}] ${t.k}) ${t.t}`).join("\n") + "\n";
+    return md;
+  }
+
+  // ── Render: Roteiro ───────────────────────────────────────────────────────────
+  function renderRoteiro() {
+    const el = $("#p-roteiro");
+    el.innerHTML = `<div class="topo-aba"><h2>Roteiro de implantação e certificação</h2></div>
+      <ol class="roteiro">${PG.roteiro.map((r)=>`<li>${r}</li>`).join("")}</ol>
+      <div class="card">
+        <h3>Prazos e regras-chave</h3>
+        <ul class="regras">
+          <li><b>Validade da certificação:</b> 3 anos (renovar ao final).</li>
+          <li><b>Auditoria presencial:</b> 2 dias (Níveis I/II) · 3 dias (Níveis III/IV).</li>
+          <li><b>Supervisão obrigatória</b> nos 2 anos seguintes — I/II documental remota (13 essenciais); III/IV presencial ≥2 dias.</li>
+          <li><b>Renovação:</b> iniciar com ≥90 dias de antecedência.</li>
+          <li><b>Adesão sem certificar em 3 anos:</b> exige novo Termo de Adesão.</li>
+          <li><b>CRP não é pré-requisito</b> para a certificação (item 2.2.5).</li>
+        </ul>
+        <div class="cta"><button class="btn primario" onclick="location.hash='artefatos'">Gerar Termo de Adesão</button></div>
+      </div>`;
+  }
+
+  // ── Exports ───────────────────────────────────────────────────────────────────
+  function exportarPlanoMD() { baixar("plano-de-trabalho-progestao.md", gerarPlanoTrabalhoDoc()); }
+  function exportarPlanoCSV() {
+    const L = store.perfil.alvo || 1;
+    const lac = lacunasPara(L);
+    const linhas = [["Acao", "Nome", "Dimensao", "Falta", "Responsavel", "Prazo", "Situacao"]];
+    lac.pendentes.forEach((x) => linhas.push([x.acao.id, x.acao.nome, PG.dimensoes[x.acao.dim],
+      x.req.replace(/"/g, "'"), store.diag["_r_" + x.acao.id] || "", store.diag["_p_" + x.acao.id] || "", store.diag["_s_" + x.acao.id] || "A iniciar"]));
+    const csv = "﻿" + linhas.map((l) => l.map((c) => `"${(c || "").toString().replace(/"/g, '""')}"`).join(";")).join("\r\n");
+    baixar("tarefas-progestao.csv", csv, "text/csv");
+  }
+  function baixar(nome, conteudo, mime = "text/markdown") {
+    const b = new Blob([conteudo], { type: mime + ";charset=utf-8" });
+    const u = URL.createObjectURL(b), a = document.createElement("a");
+    a.href = u; a.download = nome; a.click(); setTimeout(() => URL.revokeObjectURL(u), 1500);
+  }
+  // Markdown → HTML simplificado (para exportar em Word .doc sem bibliotecas)
+  function mdParaHtml(md) {
+    const inline = (s) => esc(s)
+      .replace(/\*\*(.+?)\*\*/g, "<b>$1</b>")
+      .replace(/\[PREENCHER[^\]]*\]/g, '<span style="color:#c00000;font-weight:bold">$&</span>');
+    const linhas = md.split(/\r?\n/);
+    let html = "", lista = null, tab = [];
+    const fechaLista = () => { if (lista) { html += "</" + lista + ">"; lista = null; } };
+    const fechaTab = () => {
+      if (!tab.length) return;
+      const rows = tab.filter((l) => !/^\s*\|[\s:\-|]+\|\s*$/.test(l));
+      html += '<table border="1" cellspacing="0" cellpadding="4" style="border-collapse:collapse">';
+      rows.forEach((l, ri) => {
+        const cels = l.trim().replace(/^\||\|$/g, "").split("|");
+        html += "<tr>" + cels.map((c) => `<t${ri ? "d" : "h"}>${inline(c.trim())}</t${ri ? "d" : "h"}>`).join("") + "</tr>";
+      });
+      html += "</table>"; tab = [];
+    };
+    for (const l of linhas) {
+      if (l.trim().startsWith("|")) { fechaLista(); tab.push(l); continue; }
+      fechaTab();
+      const h = l.match(/^(#{1,4})\s+(.*)$/);
+      if (h) { fechaLista(); html += `<h${h[1].length}>${inline(h[2].replace(/\*\*/g, ""))}</h${h[1].length}>`; }
+      else if (/^\s*[-*]\s+/.test(l)) { if (lista !== "ul") { fechaLista(); html += "<ul>"; lista = "ul"; } html += `<li>${inline(l.replace(/^\s*[-*]\s+/, ""))}</li>`; }
+      else if (/^\s*\d+[.)]\s+/.test(l)) { if (lista !== "ol") { fechaLista(); html += "<ol>"; lista = "ol"; } html += `<li>${inline(l.replace(/^\s*\d+[.)]\s+/, ""))}</li>`; }
+      else if (l.trim().startsWith(">")) { fechaLista(); html += `<p style="color:#666;font-style:italic">${inline(l.replace(/^\s*>\s?/, ""))}</p>`; }
+      else if (l.trim() === "---") { fechaLista(); html += "<hr>"; }
+      else if (l.trim()) { fechaLista(); html += `<p>${inline(l.trim())}</p>`; }
+      else fechaLista();
+    }
+    fechaLista(); fechaTab();
+    return html;
+  }
+  function baixarDoc(nomeBase, md, titulo) {
+    const html = '<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word"><head><meta charset="utf-8">' +
+      `<title>${esc(titulo || nomeBase)}</title>` +
+      "<style>body{font-family:Calibri,Arial,sans-serif;font-size:11pt}h1,h2,h3,h4{font-family:Cambria,Georgia,serif}table{border-collapse:collapse}td,th{border:1pt solid #999;padding:4pt;font-size:10pt;vertical-align:top}th{background:#eee}</style></head><body>" +
+      '<p style="color:#b5490a;font-size:9pt"><b>⚠ MINUTA GERADA PELO APP PRÓ-GESTÃO — revisar (inclusive juridicamente) e aprovar pelas instâncias competentes antes de uso oficial.</b></p>' +
+      mdParaHtml(md) + "</body></html>";
+    baixar(nomeBase + ".doc", html, "application/msword");
+  }
+  function toast(msg) {
+    let t = $("#toast"); if (!t) { t = document.createElement("div"); t.id = "toast"; document.body.appendChild(t); }
+    t.textContent = msg; t.classList.add("show"); setTimeout(() => t.classList.remove("show"), 1600);
+  }
+
+  // ── Boot ──────────────────────────────────────────────────────────────────────
+  function renderTudo() {
+    renderPainel(); renderDiagnostico(); renderNivel(); renderPlano(); renderDossie(); renderTransp(); renderArtefatos(); renderRoteiro();
+  }
+  document.addEventListener("DOMContentLoaded", () => {
+    $$(".aba").forEach((b) => b.onclick = () => irPara(b.dataset.aba));
+    // re-render abas dinâmicas ao navegar (dados podem ter mudado em outra aba)
+    window.addEventListener("hashchange", () => {
+      const h = (location.hash || "#painel").slice(1);
+      const fn = { painel: renderPainel, nivel: renderNivel, plano: renderPlano, dossie: renderDossie, transp: renderTransp, diagnostico: renderDiagnostico }[h];
+      if (fn) fn();
+    });
+    // reset (só o RPPS/cliente ativo)
+    $("#btn-reset").onclick = () => {
+      if (!confirm(`Limpar todos os dados de "${nomeCliente(ATIVO)}" neste navegador?`)) return;
+      localStorage.removeItem("pg_perfil::" + ATIVO); localStorage.removeItem("pg_diag::" + ATIVO);
+      carregarCliente(); renderTudo(); renderClientes(); toast("Dados do RPPS ativo limpos.");
+    };
+    renderClientes();
+    // tema
+    $("#btn-tema").onclick = () => { const e = document.documentElement.getAttribute("data-tema") === "escuro"; document.documentElement.setAttribute("data-tema", e ? "claro" : "escuro"); localStorage.setItem("pg_tema", e ? "claro" : "escuro"); };
+    renderTudo();
+    irPara((location.hash || "#painel").slice(1));
+  });
+})();
