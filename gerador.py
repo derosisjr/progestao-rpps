@@ -182,6 +182,33 @@ def slug(s):
     return re.sub(r"[^a-z0-9]+", "-", s.lower()).strip("-")[:60]
 
 
+DIR_MODELOS = Path(__file__).resolve().parent / "modelos"
+
+
+def carregar_modelo(aid):
+    """Texto do template estático de modelos/<id>.md, ou None se não houver."""
+    f = DIR_MODELOS / f"{aid}.md"
+    return f.read_text("utf-8") if f.is_file() else None
+
+
+def preencher_perfil(md, perfil):
+    """Troca os tokens [PREENCHER: …] de dados do ente/RPPS pelos valores do
+    perfil (espelha preencherPerfil no app.js). Os demais [PREENCHER] ficam."""
+    p = perfil or {}
+    muni = f"{p.get('municipio')}/{p.get('uf')}" if p.get("municipio") and p.get("uf") else (p.get("municipio") or "")
+    subs = {
+        "[PREENCHER: nome do RPPS]": p.get("rppsNome"),
+        "[PREENCHER: nome do ente]": p.get("enteNome"),
+        "[PREENCHER: CNPJ do RPPS]": p.get("rppsCnpj"),
+        "[PREENCHER: CNPJ do ente]": p.get("enteCnpj"),
+        "[PREENCHER: município/UF]": muni,
+    }
+    for tok, val in subs.items():
+        if val:
+            md = md.replace(tok, val)
+    return md
+
+
 def carregar_entrada(analise_path, diagnostico_path):
     """Retorna (niveis {id:int}, contexto {id:dict}, perfil, extras_diag)."""
     niveis, contexto, perfil, extras = {}, {}, {}, {}
@@ -258,7 +285,8 @@ def main():
     ap.add_argument("--alvo", type=int, choices=[1, 2, 3, 4], default=1, help="Nível-alvo (1-4).")
     ap.add_argument("--saida", default="kit-certificacao", help="Pasta de saída.")
     ap.add_argument("--acao", action="append", default=[], help="Gerar só esta(s) ação(ões), ex.: --acao 2.6")
-    ap.add_argument("--sem-minutas", action="store_true", help="Só dossiê + plano (sem chamadas de IA).")
+    ap.add_argument("--sem-minutas", action="store_true", help="Só dossiê + plano (sem documentos de ação).")
+    ap.add_argument("--ia", action="store_true", help="Gera/enriquece via Opus (custa tokens). Padrão: usa os templates estáticos de modelos/.")
     ap.add_argument("--dry-run", action="store_true", help="Lista o que seria gerado; não chama a API.")
     ap.add_argument("--teste-docx", action="store_true", help="Autoteste do conversor md→docx (sem API).")
     a = ap.parse_args()
@@ -306,9 +334,28 @@ def main():
     print("  + 00-DOSSIE-EVIDENCIAS.docx / 00-PLANO-DE-TRABALHO.docx")
 
     if a.sem_minutas or not pend:
-        print("Concluído (sem minutas de IA).")
+        print("Concluído (dossiê + plano).")
         return 0
 
+    # Caminho padrão: templates estáticos (determinístico, sem tokens de API).
+    if not a.ia:
+        faltam_tpl = []
+        for n, (aid, nome, _ess, _niv, _atual) in enumerate(pend, 1):
+            modelo = carregar_modelo(aid)
+            if modelo is None:
+                faltam_tpl.append(aid)
+                continue
+            md = preencher_perfil(modelo, perfil)
+            base = f"{n:02d}-{aid}-{slug(ARTEFATOS[aid][1])}"
+            (saida / (base + ".md")).write_text(md, "utf-8")
+            md_para_docx(md, saida / (base + ".docx"))
+            print(f"  + {base}.docx (modelo)")
+        if faltam_tpl:
+            print(f"  (ainda sem template: {', '.join(faltam_tpl)} — gere com --ia)")
+        print(f"\nKit gerado em {saida}/ — preencha os campos [PREENCHER] e revise.")
+        return 0
+
+    # Caminho opt-in: geração/enriquecimento via Opus.
     try:
         import anthropic
     except ImportError:
@@ -323,7 +370,7 @@ def main():
         print(f"[{n}/{len(pend)}] {aid} {nome} … ", end="", flush=True)
         prompt = montar_prompt(aid, nome, niv, a.alvo, perfil, contexto.get(aid))
         with client.messages.stream(
-            model=MODELO, max_tokens=12000,
+            model=MODELO, max_tokens=32000,
             thinking={"type": "adaptive"},
             messages=[{"role": "user", "content": prompt}],
         ) as stream:

@@ -844,15 +844,19 @@ Responda ESTRITAMENTE no schema JSON solicitado.`;
     if (pv) { pv.textContent = md; $("#art-actions").hidden = false; }
     const podeIA = id !== "_termo" && id !== "_planotrab";
     const bIA = $("#art-ia");
+    const pronto = temModelo(id);
     if (bIA) {
       bIA.hidden = !podeIA; bIA.disabled = false;
-      bIA.textContent = iaMd ? "🤖 Regenerar minuta (IA)" : "🤖 Gerar minuta completa (IA)";
+      bIA.textContent = iaMd ? "🤖 Regenerar com IA"
+        : (pronto ? "✨ Adaptar/enriquecer com IA (opcional)" : "🤖 Gerar minuta completa (IA)");
       bIA.onclick = () => gerarMinutaIA(id);
     }
     const nota = $("#art-nota");
     if (nota) nota.textContent = !podeIA ? "" : (iaMd
-      ? "✅ Minuta completa gerada por IA — revisar (inclusive juridicamente) antes de aprovar."
-      : "Modelo estruturado do documento — clique em \"Gerar minuta completa (IA)\" para o texto integral já adaptado ao RPPS.");
+      ? "✅ Versão gerada por IA — revisar (inclusive juridicamente) antes de aprovar."
+      : (pronto
+        ? "Documento-modelo pronto — preencha os campos [PREENCHER] com os dados do RPPS. Use a IA só se quiser personalizar."
+        : "Modelo estruturado do documento — clique em \"Gerar minuta completa (IA)\" para o texto integral."));
     $("#art-copy") && ($("#art-copy").onclick = () => navigator.clipboard.writeText(artefatoAtual.md).then(() => toast("Copiado.")));
     $("#art-down") && ($("#art-down").onclick = () => baixar(artefatoAtual.nome, artefatoAtual.md));
     $("#art-word") && ($("#art-word").onclick = () => baixarDoc(artefatoAtual.nome.replace(/\.md$/, ""), artefatoAtual.md));
@@ -976,7 +980,7 @@ Produza apenas o documento, sem comentários fora dele.`;
     bIA.disabled = true; bIA.textContent = "🤖 Gerando… (1 a 3 min)";
     pv.textContent = "Gerando a minuta completa com a Claude API…\n";
     try {
-      const res = await chamarClaude(promptMinuta(a), (t) => { pv.textContent = t; pv.scrollTop = pv.scrollHeight; });
+      const res = await chamarClaude(promptMinuta(a), (t) => { pv.textContent = t; pv.scrollTop = pv.scrollHeight; }, { max_tokens: 32000 });
       store.diag["_ia_md_" + id] = res.texto; salvar();
       toast("Minuta gerada — revise antes de aprovar.");
     } catch (e) {
@@ -1000,12 +1004,29 @@ Produza apenas o documento, sem comentários fora dele.`;
       `> **Unidade Gestora (RPPS):** ${p.rppsNome || "[RPPS]"}` + (p.rppsCnpj ? ` (CNPJ ${p.rppsCnpj})` : "") + `\n` +
       `> **Documento gerado pelo app Pró-Gestão RPPS (Manual v${PG.versao}).** Minuta editável — revisar antes de aprovar.\n`;
   }
+  // Substitui os tokens [PREENCHER: …] de dados do ente/RPPS pelos valores do
+  // perfil, quando preenchidos. Os demais [PREENCHER] permanecem para o usuário.
+  function preencherPerfil(md) {
+    const p = store.perfil || {};
+    const mapa = [
+      ["[PREENCHER: nome do RPPS]", p.rppsNome],
+      ["[PREENCHER: nome do ente]", p.enteNome],
+      ["[PREENCHER: CNPJ do RPPS]", p.rppsCnpj],
+      ["[PREENCHER: CNPJ do ente]", p.enteCnpj],
+      ["[PREENCHER: município/UF]", (p.municipio && p.uf) ? `${p.municipio}/${p.uf}` : (p.municipio || "")],
+    ];
+    let out = md;
+    mapa.forEach(([tok, val]) => { if (val) out = out.split(tok).join(val); });
+    return out;
+  }
+  function temModelo(id) { return !!(window.PG_MODELOS && window.PG_MODELOS[id]); }
   function gerarArtefato(id) {
     if (id === "_termo") return gerarTermo();
     if (id === "_planotrab") return gerarPlanoTrabalhoDoc();
     const a = PG.acoes.find((x) => x.id === id);
     if (!a) return "";
-    const t = a.artefato.tipo;
+    if (temModelo(id)) return preencherPerfil(window.PG_MODELOS[id]); // documento-modelo pronto
+    const t = a.artefato.tipo; // fallback: esqueleto-base p/ ações ainda sem template
     if (t === "processo") return gerProcesso(a);
     if (t === "politica") return gerPolitica(a);
     if (t === "lei") return gerLei(a);
