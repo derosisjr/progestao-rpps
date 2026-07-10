@@ -91,6 +91,25 @@ def main():
     if sem_modelo:
         erros.append(f"ações sem modelos/<id>.md: {sem_modelo}")
 
+    # Documentos complementares (DOCS_COMP / DOCS_POR_ACAO)
+    comp_ids = list(getattr(rubrica, "DOCS_COMP", {}))
+    poracao = getattr(rubrica, "DOCS_POR_ACAO", {})
+    refs_ruins = [(k, d) for k, lst in poracao.items() for d in lst if d not in comp_ids]
+    acao_ruim = [k for k in poracao if k not in py_ids]
+    if refs_ruins:
+        erros.append(f"DOCS_POR_ACAO referencia docId inexistente: {refs_ruins}")
+    if acao_ruim:
+        erros.append(f"DOCS_POR_ACAO referencia ação inexistente: {acao_ruim}")
+    comp_sem_modelo = [d for d in comp_ids if not os.path.exists(os.path.join(MODELOS, d + ".md"))]
+    if comp_sem_modelo:
+        erros.append(f"docs complementares sem modelos/<docId>.md: {comp_sem_modelo}")
+    # dados.js precisa espelhar os mesmos docIds
+    with open(DADOS_JS, encoding="utf-8") as f:
+        dtxt = f.read()
+    js_comp_faltando = [d for d in comp_ids if f'"{d}"' not in dtxt]
+    if js_comp_faltando:
+        erros.append(f"docsComp ausente em dados.js: {js_comp_faltando}")
+
     if erros:
         if not quiet:
             print("✗ ESPELHO QUEBRADO — corrigir dados.js e rubrica.py juntos:\n")
@@ -100,7 +119,8 @@ def main():
     if not quiet:
         print(f"✓ Espelho OK — {len(py_ids)} ações, limiares {rubrica.LIMIARES}, "
               f"{len(rubrica.ESSENCIAIS)} essenciais, transição A/B, CMN 5.272, "
-              f"obrigações e {len(py_ids)} modelos conferem.")
+              f"obrigações, {len(py_ids)} modelos de ação e "
+              f"{len(comp_ids)} docs complementares conferem.")
     sys.exit(0)
 
 

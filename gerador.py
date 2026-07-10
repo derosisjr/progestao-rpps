@@ -27,9 +27,9 @@ import sys
 import unicodedata
 from pathlib import Path
 
-from rubrica import (ACOES, ARTEFATOS, ESQUELETOS, ESSENCIAIS, EVIDENCIAS,
-                     MODELO, ROMANO, TRANSPARENCIA, UNIFORMES, VERSAO_MANUAL,
-                     dimensao)
+from rubrica import (ACOES, ARTEFATOS, DOCS_COMP, DOCS_POR_ACAO, ESQUELETOS,
+                     ESSENCIAIS, EVIDENCIAS, MODELO, ROMANO, TRANSPARENCIA,
+                     UNIFORMES, VERSAO_MANUAL, dimensao)
 
 BANNER = ("MINUTA GERADA POR IA — documento-base para adaptação. Revisar integralmente "
           "(inclusive juridicamente) e aprovar pelas instâncias competentes antes de qualquer uso oficial.")
@@ -382,6 +382,17 @@ def main():
             (saida / (base + ".md")).write_text(md, "utf-8")
             md_para_docx(md, saida / (base + ".docx"), autor=autor)
             print(f"  + {base}.docx (modelo)")
+            # Documentos complementares da ação (atas, atos, relatórios…)
+            for j, doc_id in enumerate(DOCS_POR_ACAO.get(aid, []), 1):
+                mc = carregar_modelo(doc_id)
+                if mc is None:
+                    faltam_tpl.append(doc_id)
+                    continue
+                mc = preencher_perfil(mc, perfil)
+                cbase = f"{n:02d}{chr(96 + j)}-{doc_id}-{slug(DOCS_COMP[doc_id][1])}"
+                (saida / (cbase + ".md")).write_text(mc, "utf-8")
+                md_para_docx(mc, saida / (cbase + ".docx"), autor=autor)
+                print(f"    + {cbase}.docx (complementar)")
         if faltam_tpl:
             print(f"  (ainda sem template: {', '.join(faltam_tpl)} — gere com --ia)")
         print(f"\nKit gerado em {saida}/ — preencha os campos [PREENCHER] e revise.")

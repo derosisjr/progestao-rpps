@@ -240,6 +240,8 @@ html[data-tema="escuro"] .row-pend td { background: rgba(181,73,10,.14); }
 .niv-embed > summary { cursor: pointer; color: var(--muted); font-size: .88rem; }
 .bench { background: rgba(201,168,76,.08); border-radius: 8px; padding: 6px 10px; }
 .urg-vencido { color: #b5490a; font-weight: 700; }
+.mini-x { font-size: .8rem; padding: 2px 7px; color: var(--muted); border-radius: 6px; }
+.mini-x:hover { color: #fff; background: #b5490a; }
 
 /* Painel da Carteira (2+ clientes) */
 .carteira { border-color: var(--gold); }

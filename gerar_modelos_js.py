@@ -17,23 +17,24 @@ import json
 import sys
 from pathlib import Path
 
-from rubrica import ARTEFATOS
+from rubrica import ARTEFATOS, DOCS_COMP
 
 RAIZ = Path(__file__).resolve().parent
 DIR_MODELOS = RAIZ / "modelos"
 SAIDA = RAIZ / "modelos.js"
+IDS_VALIDOS = set(ARTEFATOS) | set(DOCS_COMP)  # ação primária OU doc complementar
 
 
 def carregar():
-    """Lê modelos/*.md -> {id: texto}. Valida ids contra ARTEFATOS."""
+    """Lê modelos/*.md -> {id: texto}. Valida ids contra ARTEFATOS + DOCS_COMP."""
     if not DIR_MODELOS.is_dir():
         print(f"ERRO: pasta não encontrada: {DIR_MODELOS}", file=sys.stderr)
         return None
     modelos = {}
     for md in sorted(DIR_MODELOS.glob("*.md")):
         aid = md.stem
-        if aid not in ARTEFATOS:
-            print(f"ERRO: '{md.name}' não corresponde a nenhuma ação conhecida.", file=sys.stderr)
+        if aid not in IDS_VALIDOS:
+            print(f"ERRO: '{md.name}' não corresponde a nenhuma ação nem doc complementar.", file=sys.stderr)
             return None
         texto = md.read_text(encoding="utf-8").strip()
         if not texto:
@@ -54,9 +55,14 @@ def main():
 
     total = len(ARTEFATOS)
     faltam = sorted(set(ARTEFATOS) - set(modelos), key=lambda x: [int(p) for p in x.split(".")])
-    print(f"Modelos encontrados: {len(modelos)}/{total}")
+    comp_have = sorted(set(DOCS_COMP) & set(modelos))
+    comp_falta = sorted(set(DOCS_COMP) - set(modelos))
+    print(f"Modelos de ação: {len(modelos) - len(comp_have)}/{total}")
+    print(f"Docs complementares: {len(comp_have)}/{len(DOCS_COMP)}")
     if faltam:
-        print(f"  Ainda sem template: {', '.join(faltam)}")
+        print(f"  Ações ainda sem template: {', '.join(faltam)}")
+    if comp_falta:
+        print(f"  Complementares sem template: {', '.join(comp_falta)}")
 
     if a.dry_run:
         print("[dry-run] nada gravado.")

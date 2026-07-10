@@ -429,6 +429,118 @@ window.PROGESTAO = {
     "Obter a certificação (validade de 3 anos).",
     "Comunicar a certificação à SRPC via Cadprev (Termo de Concessão — Anexo 3).",
   ],
+  // Documentos complementares por acao (espelha DOCS_COMP/DOCS_POR_ACAO em rubrica.py).
+  docsComp:   {
+    "ato-aprovacao": {
+      "tipo": "lei",
+      "titulo": "Ato de aprovação e publicação do documento"
+    },
+    "1.4-designacao": {
+      "tipo": "lei",
+      "titulo": "Ato de designação da estrutura de Controle Interno"
+    },
+    "1.4-plano": {
+      "tipo": "documento",
+      "titulo": "Plano Anual de Controle Interno (PACI)"
+    },
+    "1.5-termo": {
+      "tipo": "documento",
+      "titulo": "Termo de Responsabilidade de Uso dos Recursos de TI"
+    },
+    "1.5-contingencia": {
+      "tipo": "documento",
+      "titulo": "Plano de Contingência e Backup (PSI)"
+    },
+    "1.6-edital": {
+      "tipo": "documento",
+      "titulo": "Edital/Comunicado de Recadastramento e Prova de Vida"
+    },
+    "2.2-planej": {
+      "tipo": "documento",
+      "titulo": "Planejamento Estratégico do RPPS"
+    },
+    "2.3-equacionamento": {
+      "tipo": "documento",
+      "titulo": "Política/Plano de Equacionamento do Déficit Atuarial"
+    },
+    "2.4-comissao": {
+      "tipo": "lei",
+      "titulo": "Ato de instituição da Comissão de Ética"
+    },
+    "2.4-termo": {
+      "tipo": "documento",
+      "titulo": "Termo de Ciência e Adesão ao Código de Ética"
+    },
+    "2.6-relatorio": {
+      "tipo": "documento",
+      "titulo": "Relatório de Investimentos e Aderência à Política"
+    },
+    "2.6-ata-dpin": {
+      "tipo": "documento",
+      "titulo": "Ata de aprovação da Política de Investimentos (DPIN)"
+    },
+    "2.7-ata": {
+      "tipo": "documento",
+      "titulo": "Ata de Reunião do Comitê de Investimentos"
+    },
+    "2.7-nomeacao": {
+      "tipo": "lei",
+      "titulo": "Ato de nomeação dos membros do Comitê de Investimentos"
+    },
+    "2.10-raci": {
+      "tipo": "documento",
+      "titulo": "Matriz de Segregação de Funções (RACI)"
+    },
+    "2.11-relatorio": {
+      "tipo": "documento",
+      "titulo": "Relatório de Ouvidoria"
+    },
+    "2.11-designacao": {
+      "tipo": "lei",
+      "titulo": "Ato de designação do Ouvidor"
+    },
+    "2.12-declaracoes": {
+      "tipo": "documento",
+      "titulo": "Declarações dos Dirigentes (vedações e LC 64/1990)"
+    },
+    "2.13-ata": {
+      "tipo": "documento",
+      "titulo": "Ata de Reunião do Conselho Fiscal"
+    },
+    "2.13-regimento": {
+      "tipo": "lei",
+      "titulo": "Regimento Interno do Conselho Fiscal"
+    },
+    "2.14-ata": {
+      "tipo": "documento",
+      "titulo": "Ata de Reunião do Conselho Deliberativo"
+    },
+    "2.14-regimento": {
+      "tipo": "lei",
+      "titulo": "Regimento Interno do Conselho Deliberativo"
+    },
+    "2.16-lei": {
+      "tipo": "lei",
+      "titulo": "Minuta de lei de criação/adequação do quadro de pessoal da UG"
+    },
+    "3.1-relatorio": {
+      "tipo": "documento",
+      "titulo": "Relatório de Execução da Capacitação"
+    },
+    "3.1-levantamento": {
+      "tipo": "documento",
+      "titulo": "Levantamento de Necessidades de Capacitação (LNC)"
+    },
+    "3.2-plano": {
+      "tipo": "documento",
+      "titulo": "Plano de Comunicação e Calendário de Eventos"
+    },
+    "3.2-relatorio": {
+      "tipo": "documento",
+      "titulo": "Relatório de Ações de Educação Previdenciária"
+    }
+  },
+  docsPorAcao: {"1.1": ["ato-aprovacao"], "1.2": ["ato-aprovacao"], "1.4": ["1.4-designacao", "1.4-plano"], "1.5": ["1.5-termo", "1.5-contingencia"], "1.6": ["1.6-edital"], "2.2": ["2.2-planej"], "2.3": ["2.3-equacionamento"], "2.4": ["2.4-comissao", "2.4-termo"], "2.6": ["2.6-relatorio", "2.6-ata-dpin"], "2.7": ["2.7-ata", "2.7-nomeacao"], "2.10": ["2.10-raci"], "2.11": ["2.11-relatorio", "2.11-designacao"], "2.12": ["2.12-declaracoes"], "2.13": ["2.13-ata", "2.13-regimento"], "2.14": ["2.14-ata", "2.14-regimento"], "2.16": ["2.16-lei"], "3.1": ["3.1-relatorio", "3.1-levantamento"], "3.2": ["3.2-plano", "3.2-relatorio"]},
 };
 
 // Anexa o esqueleto concreto do documento a cada ação (a.artefato.esqueleto),

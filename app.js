@@ -61,13 +61,47 @@
     trocarCliente(id); location.hash = "painel";
     toast("Novo RPPS criado — preencha o perfil.");
   }
+  // Apaga os anexos IndexedDB de um cliente (chaves "<id>|…") — silencioso se indisponível.
+  async function idbLimparCliente(id) {
+    try {
+      const db = await idb();
+      await new Promise((res, rej) => {
+        const t = db.transaction("f", "readwrite");
+        const req = t.objectStore("f").openCursor();
+        req.onsuccess = () => { const cur = req.result; if (cur) { if (String(cur.key).startsWith(id + "|")) cur.delete(); cur.continue(); } };
+        t.oncomplete = res; t.onerror = () => rej(t.error);
+      });
+    } catch (e) { /* IndexedDB indisponível — nada a limpar */ }
+  }
+  function removerCliente(id) {
+    const nome = nomeCliente(id);
+    if (!confirm(`Remover o RPPS "${nome}" e TODOS os seus dados (diagnóstico, plano, evidências e anexos) deste navegador?\n\nEsta ação não pode ser desfeita.`)) return;
+    idbLimparCliente(id);
+    localStorage.removeItem("pg_perfil::" + id);
+    localStorage.removeItem("pg_diag::" + id);
+    CLIENTES = CLIENTES.filter((c) => c !== id);
+    localStorage.setItem("pg_clientes", JSON.stringify(CLIENTES));
+    if (!CLIENTES.length) {
+      ATIVO = "c" + Date.now();
+      CLIENTES.push(ATIVO); localStorage.setItem("pg_clientes", JSON.stringify(CLIENTES));
+    } else if (ATIVO === id) {
+      ATIVO = CLIENTES[0];
+    }
+    localStorage.setItem("pg_cliente_ativo", ATIVO);
+    carregarCliente();
+    analiseDocs.arquivos = []; analiseDocs.siteTxt = ""; analiseDocs.siteUrl = ""; analiseDocs.catalogo = null;
+    renderTudo(); renderClientes();
+    toast(`RPPS "${nome}" removido.`);
+  }
   function renderClientes() {
     const box = $("#cli-box"); if (!box) return;
     box.innerHTML = `<select id="cli-sel" title="RPPS/cliente ativo">${CLIENTES.map((c) =>
       `<option value="${c}" ${c === ATIVO ? "selected" : ""}>${esc(nomeCliente(c))}</option>`).join("")}</select>
-      <button class="ic" id="cli-novo" title="Adicionar RPPS/cliente">＋</button>`;
+      <button class="ic" id="cli-novo" title="Adicionar RPPS/cliente">＋</button>
+      ${CLIENTES.length > 1 ? `<button class="ic" id="cli-rem" title="Remover o RPPS ativo">🗑</button>` : ""}`;
     $("#cli-sel").onchange = (e) => trocarCliente(e.target.value);
     $("#cli-novo").onclick = novoCliente;
+    if ($("#cli-rem")) $("#cli-rem").onclick = () => removerCliente(ATIVO);
   }
   const nivelDe = (id) => store.diag[id] || 0;
 
@@ -211,11 +245,10 @@
   function abrirDocumento(id) {
     const iaMd = store.diag["_ia_md_" + id];
     const md = preencherPerfil(iaMd || gerarArtefato(id));
-    const a = PG.acoes.find((x) => x.id === id);
-    const titulo = id === "_termo" ? "Termo de Adesão"
-      : id === "_planotrab" ? "Plano de Trabalho (documento)"
-      : `${id} — ${a ? a.artefato.titulo : ""}`;
-    const podeIA = id !== "_termo" && id !== "_planotrab";
+    const ehAcao = !!PG.acoes.find((x) => x.id === id);
+    const titulo = (id === "_termo" || id === "_planotrab") ? docMeta(id).titulo
+      : `${id} — ${docMeta(id).titulo}`;
+    const podeIA = ehAcao; // só ações primárias têm geração por IA; complementares são determinísticos
     const pronto = temModelo(id);
     const nota = !podeIA ? ""
       : iaMd ? "✅ Versão gerada por IA — revisar (inclusive juridicamente) antes de aprovar."
@@ -421,6 +454,7 @@
       fr.readAsDataURL(f);
     };
     $$("[data-cli]", el).forEach((tr) => tr.onclick = () => trocarCliente(tr.dataset.cli));
+    $$("[data-rem]", el).forEach((b) => b.onclick = (e) => { e.stopPropagation(); removerCliente(b.dataset.rem); });
     $("#imp-diag").onchange = (e) => {
       const f = e.target.files[0]; if (!f) return;
       const fr = new FileReader();
@@ -457,14 +491,15 @@
         <td>${av.essFalta.length ? `<span class="tag pend">${av.essFalta.length} ⭐</span>` : '<span class="tag ok">ok</span>'}</td>
         <td>${pend.length ? `${concl}/${pend.length} tarefas` : '<span class="tag ok">sem pendências</span>'}</td>
         <td>${marco ? `<span class="marco-mini urg-${marco.urgencia}">${marco.data}</span><br><small>${esc(marco.tipo)}</small>` : "<small>informe as datas no perfil</small>"}</td>
-        <td><small>${ts === null ? "—" : (ts === 0 ? "hoje" : "há " + ts + " d")}</small></td></tr>`;
+        <td><small>${ts === null ? "—" : (ts === 0 ? "hoje" : "há " + ts + " d")}</small></td>
+        <td>${CLIENTES.length > 1 ? `<button class="ic mini-x" data-rem="${id}" title="Remover este RPPS">✕</button>` : ""}</td></tr>`;
     }).join("");
     const media = (somaNc / CLIENTES.length);
     return `<section class="card carteira">
       <h2>📇 Carteira da assessoria <small>(${CLIENTES.length} RPPS — clique numa linha para trocar de cliente)</small></h2>
       <p class="sub bench">📊 <b>${certificaveis}/${CLIENTES.length}</b> já certificáveis · nível médio da carteira <b>${media.toFixed(1)}</b>${vencidos ? ` · <span class="urg-vencido">⚠ ${vencidos} com marco vencido</span>` : ""}.</p>
       <table class="tbl carteira-tbl"><thead><tr>
-        <th>RPPS</th><th>Certificável hoje</th><th>Alvo</th><th>Essenciais</th><th>Plano concluído</th><th>Próximo marco</th><th>Atualizado</th>
+        <th>RPPS</th><th>Certificável hoje</th><th>Alvo</th><th>Essenciais</th><th>Plano concluído</th><th>Próximo marco</th><th>Atualizado</th><th></th>
       </tr></thead><tbody>${linhas}</tbody></table></section>`;
   }
 
@@ -552,11 +587,24 @@
       }
       md += `> Conferir os percentuais vigentes na Resolução CMN 5.272/2025 e na política de investimentos do RPPS.\n\n`;
     }
-    md += `## O que falta (prioridades)\n| Ação | Essencial | Situação | Providência |\n|---|---|---|---|\n`;
-    pendOrd.slice(0, 12).forEach((x) => {
-      md += `| ${x.acao.id} ${x.acao.nome} | ${PG.essenciais.includes(x.acao.id) ? "⭐ sim" : "não"} | Nível ${romano[x.de]} | ${x.req} |\n`;
+    // Prontidão por dimensão (mín. 50% nos níveis I-III)
+    const avAlvo = avaliaNivel(alvo);
+    md += `## Cobertura por dimensão (Nível-alvo ${romano[alvo]})\n| Dimensão | Ações no nível | Mínimo (50%) | Situação |\n|---|---|---|---|\n`;
+    Object.keys(avAlvo.dims).forEach((D) => {
+      const d = avAlvo.dims[D];
+      md += `| ${d.nome} | ${d.tem}/${d.total} | ${d.req} | ${alvo < 4 && !d.ok ? "⚠ abaixo de 50%" : "✅ ok"} |\n`;
     });
-    if (pendOrd.length > 12) md += `| … | | | +${pendOrd.length - 12} ações no Plano de Trabalho |\n`;
+    const ip = indiceProntidao();
+    md += `\n**Índice de Prontidão para Auditoria:** ${ip.pct}% (${ip.prontas} de ${ip.total} evidências prontas).\n\n`;
+    // Todas as pendências — sem truncar, sem delegar a outro documento
+    md += `## O que falta — todas as ${pendOrd.length} ação(ões) pendentes\n| Ação | Essencial | Nível atual | Providência |\n|---|---|---|---|\n`;
+    pendOrd.forEach((x) => {
+      md += `| ${x.acao.id} ${x.acao.nome} | ${PG.essenciais.includes(x.acao.id) ? "⭐ sim" : "não"} | Nível ${romano[x.de]} | ${x.req.replace(/\n/g, " ")} |\n`;
+    });
+    if (!pendOrd.length) md += `| — | — | — | Nenhuma pendência — o RPPS já reúne as condições do nível-alvo |\n`;
+    // Rol de transparência (a-r) — status completo
+    md += `\n## Transparência do site (ação 2.8 — rol a-r)\n`;
+    PG.transparencia.forEach((t) => { md += `- [${store.diag["_tr_" + t.k] ? "x" : " "}] ${t.k}) ${t.t}\n`; });
     md += `\n## Próximos passos\n` +
       `1. Validar este diagnóstico com a equipe (Assistente do app).\n` +
       `2. Assinar o Termo de Adesão (ente + unidade gestora) e enviar pelo Cadprev.\n` +
@@ -1383,12 +1431,34 @@ Produza apenas o documento, sem comentários fora dele.`;
     return out;
   }
   function temModelo(id) { return !!(window.PG_MODELOS && window.PG_MODELOS[id]); }
+  // Rótulo curto de um doc complementar (para o chip no Dossiê).
+  function rotuloDocComp(docId) {
+    if (docId === "ato-aprovacao") return "Ato de aprovação";
+    const m = docId.match(/-([a-z\-]+)$/);
+    const s = m ? m[1] : docId;
+    const mapa = { "ata": "Ata", "ata-dpin": "Ata da DPIN", "regimento": "Regimento", "nomeacao": "Nomeação",
+      "designacao": "Designação", "plano": "Plano", "termo": "Termo", "contingencia": "Contingência",
+      "edital": "Edital", "planej": "Planej. estratégico", "equacionamento": "Equacionamento",
+      "comissao": "Comissão de ética", "relatorio": "Relatório", "raci": "Matriz RACI",
+      "declaracoes": "Declarações", "lei": "Minuta de lei", "levantamento": "Levantamento" };
+    return mapa[s] || (s.charAt(0).toUpperCase() + s.slice(1));
+  }
+  // Título/tipo de um documento — ação primária, doc complementar (docsComp) ou especial.
+  function docMeta(id) {
+    const a = PG.acoes.find((x) => x.id === id);
+    if (a) return { titulo: a.artefato.titulo, tipo: a.artefato.tipo };
+    const c = (PG.docsComp || {})[id];
+    if (c) return { titulo: c.titulo, tipo: c.tipo };
+    if (id === "_termo") return { titulo: "Termo de Adesão" };
+    if (id === "_planotrab") return { titulo: "Plano de Trabalho (documento)" };
+    return { titulo: id };
+  }
   function gerarArtefato(id) {
     if (id === "_termo") return gerarTermo();
     if (id === "_planotrab") return gerarPlanoTrabalhoDoc();
+    if (temModelo(id)) return preencherPerfil(window.PG_MODELOS[id]); // ação OU doc complementar pronto
     const a = PG.acoes.find((x) => x.id === id);
     if (!a) return "";
-    if (temModelo(id)) return preencherPerfil(window.PG_MODELOS[id]); // documento-modelo pronto
     const t = a.artefato.tipo; // fallback: esqueleto-base p/ ações ainda sem template
     if (t === "processo") return gerProcesso(a);
     if (t === "politica") return gerPolitica(a);
@@ -1528,7 +1598,9 @@ Produza apenas o documento, sem comentários fora dele.`;
               <td><b>${a.id}</b> ${a.nome} ${PG.essenciais.includes(a.id) ? "⭐" : ""}${disp ? " <small>(dispensada)</small>" : ""}</td>
               <td>${romano[Math.min(at, 4)]}</td>
               <td><span class="tag ${ok ? "ok" : "pend"}">${ok ? "OK" : "pendente"}</span></td>
-              <td>${disp ? "—" : `<button class="btn mini" data-art="${a.id}" title="${esc(a.artefato.titulo)}">📄 Documento ▸</button>`}</td>
+              <td>${disp ? "—" : `<button class="btn mini" data-art="${a.id}" title="${esc(a.artefato.titulo)}">📄 Documento ▸</button>` +
+                (disp ? "" : (PG.docsPorAcao && PG.docsPorAcao[a.id] || []).map((docId) =>
+                  `<button class="btn mini doc-comp" data-art="${docId}" title="${esc(docMeta(docId).titulo)}">＋ ${esc(rotuloDocComp(docId))} ▸</button>`).join(""))}</td>
               <td><ul class="evid">${(PG.evidencias_auditoria[a.id] || []).map((e, i) => {
                 const st = disp ? "na" : (store.diag[`_ev_${a.id}_${i}`] || "");
                 const anexo = temAnexo(a.id, i);
@@ -1780,7 +1852,12 @@ Produza apenas o documento, sem comentários fora dele.`;
     const partes = [capaAssessoria() + gerarTermo(), gerarPlanoTrabalhoDoc(), gerarDossieMd()];
     PG.acoes.filter((a) => !(store.perfil.dispensaComite && a.id === "2.7"))
       .filter((a) => !soPendentes || nivelEfetivo(a.id) < L)
-      .forEach((a) => partes.push(preencherPerfil(store.diag["_ia_md_" + a.id] || gerarArtefato(a.id))));
+      .forEach((a) => {
+        partes.push(preencherPerfil(store.diag["_ia_md_" + a.id] || gerarArtefato(a.id)));
+        (PG.docsPorAcao && PG.docsPorAcao[a.id] || []).forEach((docId) => {
+          if (temModelo(docId)) partes.push(preencherPerfil(gerarArtefato(docId)));
+        });
+      });
     return partes.join("\n\n---\n\n");
   }
 
