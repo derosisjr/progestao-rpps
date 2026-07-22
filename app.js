@@ -1487,25 +1487,47 @@ Responda ESTRITAMENTE no schema JSON solicitado.`;
     if (lac.pendentes.length === 0) {
       html += `<div class="card ok-card">✅ Nenhuma pendência para o Nível ${romano[L]}. O RPPS já reúne as condições — avance para a contratação da entidade certificadora (veja o roteiro no "?" da barra superior).</div>`;
     } else {
-      html += `<div class="plano-lista">` + lac.pendentes.map((x, i) => {
-        const a = x.acao;
-        const j = store.diag["_j_" + a.id];
-        return `<article class="tarefa" data-id="${a.id}">
-          <div class="t-cab"><span class="t-num">#${i+1}</span> <b>${a.id}</b> ${a.nome} ${PG.essenciais.includes(a.id)?"⭐":""}
-            <span class="dim-tag">${PG.dimensoes[a.dim]}</span></div>
-          <div class="t-req">${x.req}</div>
-          ${j && j.lacunas && j.lacunas.length ? `<div class="t-lac">🤖 <b>O que falta comprovar:</b> ${j.lacunas.map(esc).join(" · ")}</div>` : ""}
-          <div class="t-form">
-            <label>Responsável <input data-t="resp" data-id="${a.id}" value="${(store.diag["_r_"+a.id]||"")}"></label>
-            <label>Prazo <input type="date" data-t="prazo" data-id="${a.id}" value="${(store.diag["_p_"+a.id]||"")}"></label>
-            <label>Situação
-              <select data-t="sit" data-id="${a.id}">
-                ${["A iniciar","Em andamento","Concluído"].map((s)=>`<option ${(store.diag["_s_"+a.id]||"A iniciar")===s?"selected":""}>${s}</option>`).join("")}
-              </select></label>
-            <button class="btn mini" data-art="${a.id}">📄 Documento ▸</button>
-          </div>
-        </article>`;
-      }).join("") + `</div>`;
+      // Mini-linha do tempo das datas estimadas/definidas (quando há ≥2 datas)
+      const fmtBr = (iso) => new Date(iso + "T00:00:00").toLocaleDateString("pt-BR");
+      const datas = lac.pendentes.map((x) => ({ id: x.acao.id, d: store.diag["_p_" + x.acao.id] }))
+        .filter((x) => x.d).sort((a, b) => (a.d < b.d ? -1 : 1));
+      if (datas.length >= 2) {
+        const t0 = new Date(datas[0].d + "T00:00:00").getTime();
+        const span = Math.max(new Date(datas[datas.length - 1].d + "T00:00:00").getTime() - t0, 1);
+        html += `<div class="card tl"><b class="tl-tit">📍 Linha do tempo dos prazos</b><div class="tl-band">` +
+          datas.map((x) => {
+            const pct = ((new Date(x.d + "T00:00:00").getTime() - t0) / span * 100).toFixed(1);
+            return `<span class="tl-dot" style="left:${pct}%" title="${x.id} — ${fmtBr(x.d)}"><small>${x.id}</small><i></i></span>`;
+          }).join("") + `</div>
+          <div class="tl-ends"><small>${fmtBr(datas[0].d)}</small><small>${fmtBr(datas[datas.length - 1].d)}</small></div></div>`;
+      }
+      let n = 0;
+      Object.entries(PG.dimensoes).forEach(([dk, dnome]) => {
+        const doDim = lac.pendentes.filter((x) => x.acao.dim === dk);
+        if (!doDim.length) return;
+        html += `<h3 class="dim">${dnome} <small>(${doDim.length} pendente(s))</small></h3><div class="plano-lista">` +
+          doDim.map((x) => {
+            n++;
+            const a = x.acao;
+            const j = store.diag["_j_" + a.id];
+            const sit = store.diag["_s_" + a.id] || "A iniciar";
+            const sitCls = sit === "Concluído" ? "t-ok" : sit === "Em andamento" ? "t-and" : "";
+            return `<article class="tarefa ${sitCls}" data-id="${a.id}">
+              <div class="t-cab"><span class="t-num">#${n}</span> <b>${a.id}</b> ${a.nome} ${PG.essenciais.includes(a.id)?'<span title="Ação essencial — bloqueia qualquer nível">⭐</span>':""}</div>
+              <div class="t-req">${x.req}</div>
+              ${j && j.lacunas && j.lacunas.length ? `<div class="t-lac">🤖 <b>O que falta comprovar:</b> ${j.lacunas.map(esc).join(" · ")}</div>` : ""}
+              <div class="t-form">
+                <label>Responsável <input data-t="resp" data-id="${a.id}" value="${(store.diag["_r_"+a.id]||"")}"></label>
+                <label>Prazo <input type="date" data-t="prazo" data-id="${a.id}" value="${(store.diag["_p_"+a.id]||"")}"></label>
+                <label>Situação
+                  <select data-t="sit" data-id="${a.id}">
+                    ${["A iniciar","Em andamento","Concluído"].map((s)=>`<option ${sit===s?"selected":""}>${s}</option>`).join("")}
+                  </select></label>
+                <button class="btn mini" data-art="${a.id}">📄 Documento ▸</button>
+              </div>
+            </article>`;
+          }).join("") + `</div>`;
+      });
     }
     el.innerHTML = html;
     if ($("#pl-estimar")) $("#pl-estimar").onclick = estimarPrazos;
@@ -1513,6 +1535,7 @@ Responda ESTRITAMENTE no schema JSON solicitado.`;
     $$("[data-t]", el).forEach((inp) => inp.onchange = () => {
       const pre = { resp: "_r_", prazo: "_p_", sit: "_s_" }[inp.dataset.t];
       store.diag[pre + inp.dataset.id] = inp.value; salvar();
+      if (inp.dataset.t !== "resp") renderPlano(); // situação muda a borda; prazo muda a linha do tempo
     });
     $$("[data-art]", el).forEach((b) => b.onclick = () => abrirDocumento(b.dataset.art));
     if ($("#exp-plano")) $("#exp-plano").onclick = exportarPlanoMD;
@@ -1873,9 +1896,15 @@ Produza apenas o documento, sem comentários fora dele.`;
               <td><b>${a.id}</b> ${a.nome} ${PG.essenciais.includes(a.id) ? "⭐" : ""}${disp ? " <small>(dispensada)</small>" : ""}</td>
               <td>${romano[Math.min(at, 4)]}</td>
               <td><span class="tag ${ok ? "ok" : "pend"}">${ok ? "OK" : "pendente"}</span></td>
-              <td>${disp ? "—" : `<button class="btn mini" data-art="${a.id}" title="${esc(a.artefato.titulo)}">📄 Documento ▸</button>` +
-                (disp ? "" : (PG.docsPorAcao && PG.docsPorAcao[a.id] || []).map((docId) =>
-                  `<button class="btn mini doc-comp" data-art="${docId}" title="${esc(docMeta(docId).titulo)}">＋ ${esc(rotuloDocComp(docId))} ▸</button>`).join(""))}</td>
+              <td>${disp ? "—" : (() => {
+                const comps = (PG.docsPorAcao && PG.docsPorAcao[a.id]) || [];
+                if (!comps.length) return `<button class="btn mini" data-art="${a.id}" title="${esc(a.artefato.titulo)}">📄 Documento ▸</button>`;
+                return `<details class="doc-menu"><summary class="btn mini" title="Documento principal + ${comps.length} complementar(es)">📄 Documentos (${1 + comps.length}) ▾</summary>
+                  <div class="doc-menu-lista">
+                    <button class="btn mini" data-art="${a.id}">${esc(a.artefato.titulo)}</button>
+                    ${comps.map((docId) => `<button class="btn mini" data-art="${docId}">＋ ${esc(rotuloDocComp(docId))}</button>`).join("")}
+                  </div></details>`;
+              })()}</td>
               <td><ul class="evid">${(PG.evidencias_auditoria[a.id] || []).map((e, i) => {
                 const st = disp ? "na" : (store.diag[`_ev_${a.id}_${i}`] || "");
                 const anexo = temAnexo(a.id, i);
@@ -1886,7 +1915,10 @@ Produza apenas o documento, sem comentários fora dele.`;
               }).join("")}</ul></td></tr>${linha28}`;
           }).join("") + `</tbody></table>`;
       }).join("");
-    $$("[data-art]", el).forEach((b) => b.onclick = () => abrirDocumento(b.dataset.art));
+    $$("[data-art]", el).forEach((b) => b.onclick = () => {
+      const dm = b.closest(".doc-menu"); if (dm) dm.open = false;
+      abrirDocumento(b.dataset.art);
+    });
     $$("[data-ev]", el).forEach((b) => b.onclick = () => {
       const [id, i] = b.dataset.ev.split("|");
       const k = `_ev_${id}_${i}`;
@@ -2083,18 +2115,31 @@ Produza apenas o documento, sem comentários fora dele.`;
   function renderAgenda() {
     const el = $("#p-agenda"); if (!el) return;
     const { N, lista } = obrigacoesDoNivel();
+    // competência corrente (destaque "agora") — só quando o ano exibido é o atual
+    const hoje = new Date();
+    const idxAgora = (perKey) => {
+      if (agendaAno !== hoje.getFullYear()) return -1;
+      if (perKey === "mensal") return hoje.getMonth();
+      if (perKey === "trimestral") return Math.floor(hoje.getMonth() / 3);
+      if (perKey === "semestral") return hoje.getMonth() < 6 ? 0 : 1;
+      return 0;
+    };
     let feitas = 0, total = 0;
     const linhas = lista.map((o) => {
       const comps = COMPETENCIAS[o.per[N]] || ["Ano"];
       total += comps.length;
+      let feitasLinha = 0;
+      const iAgora = idxAgora(o.per[N]);
       const cels = comps.map((c, i) => {
         const k = `_ag_${agendaAno}_${o.id}_${i}`;
         const ok = !!store.diag[k];
-        if (ok) feitas++;
-        return `<button class="ag-cel ${ok ? "feito" : ""}" data-ag="${k}" title="${o.nome} — ${c}">${ok ? "✔ " : ""}${c}</button>`;
+        if (ok) { feitas++; feitasLinha++; }
+        return `<button class="ag-cel ${ok ? "feito" : ""} ${i === iAgora ? "agora" : ""}" data-ag="${k}"
+          title="${o.nome} — ${c}${i === iAgora ? " (competência atual)" : ""}">${ok ? "✔ " : ""}${c}</button>`;
       }).join("");
       return `<div class="ag-linha"><div class="ag-nome"><b>${o.nome}</b><small>${o.ref} · ${o.per[N]}</small></div>
-        <div class="ag-cels">${cels}</div></div>`;
+        <div class="ag-cels">${cels}</div>
+        <span class="ag-pct ${feitasLinha === comps.length ? "ok" : ""}">${feitasLinha}/${comps.length}</span></div>`;
     }).join("");
     const pct = total ? Math.round((feitas / total) * 100) : 0;
     el.innerHTML = `<div class="topo-aba"><h2>Agenda de conformidade — ${agendaAno}</h2>
@@ -2514,8 +2559,11 @@ h1{color:#0c1b30}.card{background:#fffdf8;border:1px solid #e2dccd;border-radius
         </div>`;
     } else if (pil.etapa === 4) {
       const sugsHtml = htmlSugestoes();
+      const nS = PG.acoes.filter((a) => store.diag["_sug_" + a.id]).length;
+      const nPf = Object.keys(store.diag["_sug_perfil"] || {}).length;
+      const nU = PG.transparencia.filter((t) => store.diag["_trurl_" + t.k]).length;
       corpo = sugsHtml
-        ? `<p class="sub">Revise o que a IA encontrou — nada foi gravado ainda. Ao concluir, os prazos das pendências são estimados automaticamente (lei do ente primeiro).</p>
+        ? `<p class="sub">A IA encontrou: <b>${nS}</b> sugestão(ões) de nível${nPf ? ` · <b>${nPf}</b> campo(s) de perfil` : ""}${nU ? ` · <b>${nU}</b> URL(s) de evidência do rol` : ""} — nada foi gravado ainda. Ao concluir, os prazos das pendências são estimados automaticamente (lei do ente primeiro).</p>
            <div id="pil-sugs">${sugsHtml}</div>
            <div class="cta"><button class="btn primario" id="pil-concluir">Concluir revisão ▸</button></div>`
         : `<p class="sub">Nenhuma sugestão pendente de revisão.${pil.semIA ? " No caminho gratuito, responda o diagnóstico com o 🧭 Assistente (perguntas simples de sim/não)." : ""}</p>

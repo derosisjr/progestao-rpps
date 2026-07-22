@@ -210,7 +210,17 @@ html[data-tema="escuro"] .ia-badge { background: #17284a; color: #93b4ff; }
 
 /* Plano */
 .plano-lista { display: flex; flex-direction: column; gap: 9px; }
-.tarefa { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+.tarefa { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; border-left: 4px solid var(--line); }
+.tarefa.t-and { border-left-color: var(--gold); }
+.tarefa.t-ok { border-left-color: var(--ok); opacity: .85; }
+
+/* mini-linha do tempo dos prazos do Plano */
+.tl-tit { font-size: .84rem; }
+.tl-band { position: relative; height: 40px; margin: 6px 10px 0; border-bottom: 2px solid var(--line); }
+.tl-dot { position: absolute; bottom: -8px; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.tl-dot i { width: 13px; height: 13px; border-radius: 50%; background: var(--gold); border: 2px solid var(--card); box-shadow: 0 0 0 1px var(--line); }
+.tl-dot small { font-size: .64rem; color: var(--muted); white-space: nowrap; }
+.tl-ends { display: flex; justify-content: space-between; margin-top: 12px; }
 .t-cab { font-size: .95rem; } .t-cab b { color: var(--gold); }
 .dim-tag { font-size: .68rem; background: var(--paper-2); color: var(--muted); padding: 2px 8px; border-radius: 10px; margin-left: 6px; }
 .t-req { font-size: .84rem; color: var(--muted); margin: 6px 0 10px; }
@@ -302,8 +312,17 @@ html[data-tema="escuro"] .ia-badge { background: #17284a; color: #93b4ff; }
 .dossie-tbl td { font-size: .82rem; }
 .dossie-tbl .evid { margin: 0; padding-left: 16px; }
 .dossie-tbl .evid li { margin-bottom: 2px; }
-.row-pend td { background: rgba(181,73,10,.05); }
-html[data-tema="escuro"] .row-pend td { background: rgba(181,73,10,.14); }
+/* pendência sinalizada por borda (o fundo cheio pesava a leitura) */
+.row-pend td:first-child { box-shadow: inset 3px 0 0 var(--pend); }
+
+/* menu de documentos por linha (details dropdown, sem JS de posicionamento) */
+.doc-menu { position: relative; display: inline-block; }
+.doc-menu summary { list-style: none; display: inline-block; cursor: pointer; }
+.doc-menu summary::-webkit-details-marker { display: none; }
+.doc-menu[open] summary { border-color: var(--gold); }
+.doc-menu-lista { position: absolute; z-index: 15; top: calc(100% + 4px); left: 0; background: var(--card); border: 1px solid var(--line);
+  border-radius: 8px; box-shadow: var(--sombra-2); padding: 6px; display: flex; flex-direction: column; gap: 4px; min-width: 250px; }
+.doc-menu-lista .btn { text-align: left; }
 
 /* Artefatos — nota da IA */
 .art-nota { font-size: .8rem; color: var(--muted); margin-bottom: 6px; min-height: 1.2em; }
@@ -378,22 +397,25 @@ html[data-tema="escuro"] .aviso-backup { background: #3a2712; color: #fbbf77; }
 .prontidao .track { margin-top: 5px; } .prontidao .track i { background: var(--gold); }
 .dossie-tbl .evid { list-style: none; padding-left: 0; }
 .dossie-tbl .evid li { display: flex; gap: 6px; align-items: flex-start; }
-.ev-btn { min-width: 34px; border: 1px solid var(--line); background: var(--paper); color: var(--muted); border-radius: 6px; cursor: pointer; font-size: .72rem; padding: 2px 5px; }
+.ev-btn { min-width: 42px; min-height: 26px; border: 1px solid var(--line); background: var(--paper); color: var(--muted); border-radius: 6px; cursor: pointer; font-size: .74rem; padding: 3px 6px; }
 .ev-btn:hover { border-color: var(--gold); }
 li.ev-ok .ev-btn { background: var(--ok); border-color: var(--ok); color: #fff; }
 li.ev-na .ev-btn { background: var(--paper-2); }
 li.ev-na span { text-decoration: line-through; color: var(--muted); }
 
 /* Agenda de conformidade */
-.ag-linha { display: grid; grid-template-columns: 300px 1fr; gap: 10px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); }
-@media (max-width: 820px) { .ag-linha { grid-template-columns: 1fr; } }
+.ag-linha { display: grid; grid-template-columns: 300px 1fr auto; gap: 10px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--line); }
+@media (max-width: 820px) { .ag-linha { grid-template-columns: 1fr auto; } .ag-linha .ag-cels { grid-column: 1 / -1; } }
 .ag-linha:last-child { border-bottom: 0; }
 .ag-nome { font-size: .88rem; } .ag-nome small { display: block; }
 .ag-cels { display: flex; gap: 4px; flex-wrap: wrap; }
 .ag-cel { border: 1px solid var(--line); background: var(--paper); color: var(--muted); border-radius: 6px; cursor: pointer; font-size: .76rem; padding: 4px 8px; }
 .ag-cel:hover { border-color: var(--gold); }
-.ag-cel.feito { background: var(--ok); border-color: var(--ok); color: #fff; }
+.ag-cel.feito { background: var(--ok); border-color: var(--ok); color: #fff; text-decoration: line-through; }
 html[data-tema="escuro"] .ag-cel.feito { color: var(--navy); }
+.ag-cel.agora { border-color: var(--gold); box-shadow: 0 0 0 1px var(--gold); color: var(--ink); font-weight: 700; }
+.ag-pct { align-self: center; font-size: .74rem; font-weight: 700; color: var(--muted); background: var(--paper-2); border-radius: 999px; padding: 3px 9px; white-space: nowrap; }
+.ag-pct.ok { background: var(--ok); color: #fff; }
 .ag-prog { font-size: .86rem; color: var(--muted); }
 
 /* Identidade da assessoria (Ferramentas) */
