@@ -259,9 +259,9 @@
     const body = `${nota ? `<div class="art-nota">${nota}</div>` : ""}
       <div class="cta drawer-cta">
         ${podeIA ? `<button class="btn primario" id="d-ia">${iaLabel}</button>` : ""}
-        <button class="btn" id="d-word">⬇ Word (.doc)</button>
-        <button class="btn" id="d-md">⬇ .md</button>
-        <button class="btn" id="d-copy">Copiar</button></div>
+        <button class="btn" id="d-word">${ico("baixar")} Word (.doc)</button>
+        <button class="btn" id="d-md">${ico("baixar")} .md</button>
+        <button class="btn" id="d-copy">${ico("copiar")} Copiar</button></div>
       <pre class="art-preview" id="d-preview"></pre>`;
     abrirDrawer(titulo, body);
     $("#d-preview").textContent = md;
@@ -385,9 +385,9 @@
           ${marco ? `<p class="marco urg-${marco.urgencia}">📅 <b>${marco.tipo}:</b> ${marco.data} ${marco.dias < 0 ? `— <b>vencido há ${-marco.dias} dia(s)</b>` : `(em ${marco.dias} dia(s))`}</p>` : ""}
           <p class="sub">🗂 Prontidão para auditoria: <b>${ip.pct}%</b> (${ip.prontas}/${ip.total} evidências prontas — aba Dossiê).</p>
           <div class="cta">
-            <button class="btn primario" id="btn-assist">🧭 Assistente de diagnóstico</button>
+            <button class="btn primario" id="btn-assist">${ico("bussola")} Assistente de diagnóstico</button>
             <button class="btn" onclick="location.hash='plano'">Ver Plano de Trabalho</button>
-            <button class="btn" id="btn-relexec">📄 Relatório executivo (Word)</button>
+            <button class="btn" id="btn-relexec">${ico("doc")} Relatório executivo (Word)</button>
           </div>
         </section>
       </div>
@@ -398,10 +398,10 @@
             <input type="password" id="inp-apikey" placeholder="sk-ant-…" value="${esc(localStorage.getItem("pg_apikey") || "")}">
             <small>Fica salva só neste navegador. Alternativa sem chave no navegador: gerar o kit em lote com <code>gerador.py</code>.</small></label>
           <div class="ferr-btns">
-            <button class="btn" id="btn-exp-diag">⬇ Exportar diagnóstico (.json)</button>
-            <label class="btn import-lbl">📥 Importar diagnóstico<input type="file" id="imp-diag" accept=".json" hidden></label>
-            <button class="btn" id="btn-exp-tudo">💾 Exportar tudo (backup)</button>
-            <label class="btn import-lbl">📥 Importar tudo<input type="file" id="imp-tudo" accept=".json" hidden></label>
+            <button class="btn" id="btn-exp-diag">${ico("baixar")} Exportar diagnóstico (.json)</button>
+            <label class="btn import-lbl">${ico("importar")} Importar diagnóstico<input type="file" id="imp-diag" accept=".json" hidden></label>
+            <button class="btn" id="btn-exp-tudo">${ico("salvar")} Exportar tudo (backup)</button>
+            <label class="btn import-lbl">${ico("importar")} Importar tudo<input type="file" id="imp-tudo" accept=".json" hidden></label>
             <small>O .json exportado alimenta o <code>gerador.py --diagnostico</code> e leva os dados a outra máquina. "Exportar tudo" salva todos os RPPS da carteira num único backup.</small>
           </div>
         </div>
@@ -1074,7 +1074,7 @@ Responda ESTRITAMENTE no schema JSON solicitado.`;
         <details class="site-fallback"><summary>ou cole o texto do site (fallback p/ sites que bloqueiam robôs)</summary>
           <textarea id="site-txt" class="site-txt">${esc(analiseDocs.siteTxt || "")}</textarea></details>
         <div class="upload-acoes">
-          <button class="btn primario" id="btn-analisar" ${arqs.length || (analiseDocs.siteTxt || "").trim() || analiseDocs.catalogo || store.diag["_site_rel"] ? "" : "disabled"}>🔎 Analisar e preencher diagnóstico</button>
+          <button class="btn primario" id="btn-analisar" ${arqs.length || (analiseDocs.siteTxt || "").trim() || analiseDocs.catalogo || store.diag["_site_rel"] ? "" : "disabled"}>${ico("busca")} Analisar e preencher diagnóstico</button>
           <span class="sub" id="analise-status"></span>
         </div>
       </div>
@@ -1333,6 +1333,8 @@ Responda ESTRITAMENTE no schema JSON solicitado.`;
     </article>`;
   }
   const esc = (s) => (s || "").toString().replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+  // Ícone do sprite (index.html) — consistente entre sistemas, herda a cor do texto.
+  const ico = (n) => `<svg class="ico" aria-hidden="true"><use href="#i-${n}"/></svg>`;
   function ligarCardAcao(card) {
     const id = card.dataset.id;
     $$(".pn", card).forEach((b) => b.onclick = () => {
@@ -1378,10 +1380,10 @@ Responda ESTRITAMENTE no schema JSON solicitado.`;
     const lac = lacunasPara(L);
     let html = `<div class="topo-aba"><h2>Plano de Trabalho — Nível ${romano[L]}</h2>
       <p class="sub">Ações pendentes para o nível-alvo (ajuste o alvo no Painel). Preencha responsáveis e prazos, ou deixe o app <b>estimar</b> prazos e exporte.</p>
-      <div class="cta"><button class="btn" id="pl-estimar">📆 Estimar prazos automaticamente</button>
-      <button class="btn" id="pl-proposta">📑 Proposta de serviço (Word)</button>
-      <button class="btn" id="exp-plano">⬇ Plano (.md)</button>
-      <button class="btn" id="exp-csv">⬇ Tarefas (.csv)</button></div></div>
+      <div class="cta"><button class="btn" id="pl-estimar">${ico("calendario")} Estimar prazos automaticamente</button>
+      <button class="btn" id="pl-proposta">${ico("doc")} Proposta de serviço (Word)</button>
+      <button class="btn" id="exp-plano">${ico("baixar")} Plano (.md)</button>
+      <button class="btn" id="exp-csv">${ico("baixar")} Tarefas (.csv)</button></div></div>
       <details class="niv-embed"><summary>Ver a regra de certificação e as lacunas por nível</summary>${htmlNivelDetalhe()}</details>`;
     if (lac.pendentes.length === 0) {
       html += `<div class="card ok-card">✅ Nenhuma pendência para o Nível ${romano[L]}. O RPPS já reúne as condições — avance para a contratação da entidade certificadora (veja o roteiro no "?" da barra superior).</div>`;
@@ -1732,12 +1734,12 @@ Produza apenas o documento, sem comentários fora dele.`;
       <div class="prontidao"><span class="prontidao-num">${ip.pct}%</span>
         <div><b>Índice de Prontidão para Auditoria</b><br><small>${ip.prontas} de ${ip.total} evidências prontas (as N.A. não contam)</small>
         <div class="track"><i style="width:${ip.pct}%"></i></div></div></div>
-      <div class="cta"><button class="btn primario" id="kit-tudo">📦 Kit completo (Word, 1 clique)</button>
-      <button class="btn" id="pasta-cert" title="Zip com uma pasta por ação: documento + evidências + anexos — o formato que a certificadora consome">🗂 Pasta da Certificadora (.zip)</button>
-      <button class="btn" id="preaud-doc">⬇ Pré-Auditoria (Word)</button>
-      <button class="btn" id="dossie-doc">⬇ Dossiê (Word)</button>
-      <button class="btn" id="portal-cli">🔗 Portal do cliente (HTML)</button>
-      <button class="btn" id="doc-termo">📄 Termo de Adesão</button></div></div>` +
+      <div class="cta"><button class="btn primario" id="kit-tudo">${ico("kit")} Kit completo (Word, 1 clique)</button>
+      <button class="btn" id="pasta-cert" title="Zip com uma pasta por ação: documento + evidências + anexos — o formato que a certificadora consome">${ico("pasta")} Pasta da Certificadora (.zip)</button>
+      <button class="btn" id="preaud-doc">${ico("baixar")} Pré-Auditoria (Word)</button>
+      <button class="btn" id="dossie-doc">${ico("baixar")} Dossiê (Word)</button>
+      <button class="btn" id="portal-cli">${ico("globo")} Portal do cliente (HTML)</button>
+      <button class="btn" id="doc-termo">${ico("doc")} Termo de Adesão</button></div></div>` +
       Object.entries(PG.dimensoes).map(([dk, dn]) => {
         const doDim = PG.acoes.filter((a) => a.dim === dk);
         return `<h3 class="dim">${dn}</h3><table class="tbl dossie-tbl"><thead><tr>
@@ -1967,8 +1969,8 @@ Produza apenas o documento, sem comentários fora dele.`;
         <button class="btn mini" id="ag-ant">◀ ${agendaAno - 1}</button>
         <span class="ag-prog"><b>${feitas}/${total}</b> competências cumpridas (${pct}%)</span>
         <button class="btn mini" id="ag-prox">${agendaAno + 1} ▶</button>
-        <button class="btn" id="ag-md">⬇ Agenda (.md)</button>
-        <button class="btn" id="ag-csv">⬇ Agenda (.csv)</button>
+        <button class="btn" id="ag-md">${ico("baixar")} Agenda (.md)</button>
+        <button class="btn" id="ag-csv">${ico("baixar")} Agenda (.csv)</button>
       </div></div>
       <div class="agenda card">${linhas || "<p class='sub'>Nenhuma obrigação cadastrada para este nível.</p>"}</div>
       <p class="sub">⚠ Periodicidades derivadas do Manual v4.1 e das normas correlatas — confirme os prazos oficiais vigentes (Cadprev, SPREV e certificadora) antes de usar como calendário legal.</p>`;
@@ -2403,10 +2405,10 @@ h1{color:#0c1b30}.card{background:#fffdf8;border:1px solid #e2dccd;border-radius
           <p><b>Prontidão para auditoria:</b> ${ip.pct}% (${ip.prontas}/${ip.total} evidências prontas)</p>
         </div>
         <div class="cta">
-          <button class="btn primario" id="pil-kit">📦 Kit dos documentos faltantes (Word)</button>
-          <button class="btn" id="pil-pasta">🗂 Pasta da Certificadora (.zip)</button>
-          <button class="btn" id="pil-preaud">⬇ Pré-Auditoria (Word)</button>
-          <button class="btn" id="pil-relexec">📄 Relatório Executivo (Word)</button>
+          <button class="btn primario" id="pil-kit">${ico("kit")} Kit dos documentos faltantes (Word)</button>
+          <button class="btn" id="pil-pasta">${ico("pasta")} Pasta da Certificadora (.zip)</button>
+          <button class="btn" id="pil-preaud">${ico("baixar")} Pré-Auditoria (Word)</button>
+          <button class="btn" id="pil-relexec">${ico("doc")} Relatório Executivo (Word)</button>
           <button class="btn" id="pil-fim">Concluir ✓</button>
         </div>
         <p class="sub">Continue nas abas: <b>Diagnóstico</b> (ajustes finos), <b>Plano</b> (responsáveis), <b>Dossiê</b> (evidências e anexos).</p>`;
