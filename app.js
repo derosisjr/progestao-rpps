@@ -626,9 +626,9 @@
     return `<div class="barras">${[1,2,3,4].map((L)=>{
       const av = avaliaNivel(L);
       const pct = Math.min(100, Math.round(av.countGeL/av.limiar*100));
-      return `<div class="barra"><span>Nível ${romano[L]}</span>
+      return `<div class="barra" title="${av.countGeL} ação(ões) já no Nível ${romano[L]} — mínimo exigido: ${av.limiar}${av.ok ? " · nível atingível" : ""}"><span>Nível ${romano[L]}</span>
         <div class="track"><i class="${av.ok?"ok":""}" style="width:${pct}%"></i></div>
-        <b>${av.countGeL}/${av.limiar}</b></div>`;
+        <b>${av.countGeL} <small>de ${av.limiar}${av.ok ? " ✓" : ""}</small></b></div>`;
     }).join("")}</div>`;
   }
 
@@ -1236,7 +1236,7 @@ Responda ESTRITAMENTE no schema JSON solicitado.`;
       <p class="sub">Nada foi gravado no diagnóstico ainda — aceite ou rejeite cada sugestão. Ao aceitar, as de confiança baixa entram marcadas 🔶 verificar.</p>
       ${blocoPerfil}
       ${sugs.length ? `<div class="cta">
-        <button class="btn primario" id="sug-ac-alta" ${nAlta ? "" : "disabled"}>✅ Aceitar as ${nAlta} de confiança alta</button>
+        ${nAlta ? `<button class="btn primario" id="sug-ac-alta">✅ Aceitar as ${nAlta} de confiança alta</button>` : ""}
         <button class="btn" id="sug-ac-todas">Aceitar todas</button>
         <button class="btn" id="sug-rej-todas">Descartar todas</button>
       </div>` : ""}
@@ -1390,7 +1390,7 @@ Responda ESTRITAMENTE no schema JSON solicitado.`;
         const a = x.acao;
         const j = store.diag["_j_" + a.id];
         return `<article class="tarefa" data-id="${a.id}">
-          <div class="t-cab"><b>${i+1}. ${a.id}</b> ${a.nome} ${PG.essenciais.includes(a.id)?"⭐":""}
+          <div class="t-cab"><span class="t-num">#${i+1}</span> <b>${a.id}</b> ${a.nome} ${PG.essenciais.includes(a.id)?"⭐":""}
             <span class="dim-tag">${PG.dimensoes[a.dim]}</span></div>
           <div class="t-req">${x.req}</div>
           ${j && j.lacunas && j.lacunas.length ? `<div class="t-lac">🤖 <b>O que falta comprovar:</b> ${j.lacunas.map(esc).join(" · ")}</div>` : ""}
