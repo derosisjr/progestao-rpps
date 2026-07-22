@@ -886,6 +886,7 @@ Regras:
 - Em "lacunas", liste objetivamente o que falta para subir de nível.
 - Avalie também cada item do rol de Transparência (a-r) como publicado (true/false) conforme o site.
 - Quando o material indicar a URL pública onde um item do rol está publicado, informe-a no campo "url" do item (o auditor confere a evidência pelo link).
+- Extraia os dados cadastrais do RPPS no objeto "perfil" — SOMENTE quando explícitos nos documentos/site (nome e CNPJ da unidade gestora e do ente, município/UF, site oficial, responsáveis e cargos, presidente do Conselho Deliberativo). Nunca deduza: campo sem evidência textual fica de fora.
 
 RUBRICA DAS 24 AÇÕES:
 ${rubrica}
@@ -920,8 +921,25 @@ Responda ESTRITAMENTE no schema JSON solicitado.`;
           properties: { item: { type: "string" }, publicado: { type: "boolean" }, url: { type: "string" } },
         },
       },
+      perfil: { // dados cadastrais explícitos no material (opcional; campos = perfilPadrao)
+        type: "object", additionalProperties: false,
+        properties: {
+          rppsNome: { type: "string" }, rppsCnpj: { type: "string" },
+          enteNome: { type: "string" }, enteCnpj: { type: "string" },
+          municipio: { type: "string" }, uf: { type: "string" }, site: { type: "string" },
+          respEnte: { type: "string" }, respEnteCargo: { type: "string" },
+          respUG: { type: "string" }, respUGCargo: { type: "string" },
+          presConselhoDelib: { type: "string" },
+        },
+      },
     },
   };
+  const CAMPOS_PERFIL_IA = ["rppsNome", "rppsCnpj", "enteNome", "enteCnpj", "municipio", "uf", "site",
+    "respEnte", "respEnteCargo", "respUG", "respUGCargo", "presConselhoDelib"];
+  const ROTULO_PERFIL = { rppsNome: "Unidade Gestora (RPPS)", rppsCnpj: "CNPJ da UG", enteNome: "Ente federativo",
+    enteCnpj: "CNPJ do ente", municipio: "Município", uf: "UF", site: "Site do RPPS",
+    respEnte: "Responsável do ente", respEnteCargo: "Cargo (ente)", respUG: "Responsável da UG",
+    respUGCargo: "Cargo (UG)", presConselhoDelib: "Presidente do Conselho Deliberativo" };
 
   // Núcleo da análise documental — monta os blocos a partir de `analiseDocs`,
   // chama a API e retorna o objeto do schema. Não altera estado: o chamador
@@ -1049,6 +1067,7 @@ Responda ESTRITAMENTE no schema JSON solicitado.`;
     $("#imp-analise").onchange = (e) => importarAnalise(e.target.files[0]);
     if ($("#limpa-ia")) $("#limpa-ia").onclick = () => {
       PG.acoes.forEach((a) => { delete store.diag["_j_" + a.id]; delete store.diag["_sug_" + a.id]; });
+      delete store.diag["_sug_perfil"];
       salvar(); renderDiagnostico();
     };
   }
@@ -1117,6 +1136,16 @@ Responda ESTRITAMENTE no schema JSON solicitado.`;
     }
     if (d && d._transparencia_urls) Object.entries(d._transparencia_urls).forEach(([k, u]) => { if (u) store.diag["_trurl_" + k] = u; });
     if (tmap) Object.keys(tmap).forEach((k) => store.diag["_tr_" + k] = !!tmap[k]);
+    // Perfil sugerido (camada pendente, mesmo princípio de _sug_<id>): só campos
+    // reconhecidos, não-vazios e DIFERENTES do perfil atual — aceite no painel.
+    if (d && d.perfil && typeof d.perfil === "object") {
+      const sug = {};
+      CAMPOS_PERFIL_IA.forEach((k) => {
+        const v = (d.perfil[k] || "").toString().trim();
+        if (v && v !== (store.perfil[k] || "").toString().trim()) sug[k] = v;
+      });
+      if (Object.keys(sug).length) store.diag["_sug_perfil"] = sug;
+    }
     salvar();
     return n;
   }
@@ -1128,18 +1157,37 @@ Responda ESTRITAMENTE no schema JSON solicitado.`;
     else delete store.diag["_duv_" + id];
     delete store.diag["_sug_" + id];
   }
+  // Bloco do perfil sugerido pela IA — aceite campo a campo (nunca sobrescreve
+  // silenciosamente: campo já preenchido e divergente exige decisão individual).
+  function htmlSugestaoPerfil() {
+    const sp = store.diag["_sug_perfil"];
+    if (!sp || !Object.keys(sp).length) return "";
+    const linhas = Object.entries(sp).map(([k, v]) => {
+      const atual = (store.perfil[k] || "").toString().trim();
+      return `<tr><td>${ROTULO_PERFIL[k] || k}</td><td>${atual ? esc(atual) : "<i>— vazio —</i>"}</td><td><b>${esc(v)}</b></td>
+        <td><button class="btn mini primario" data-sugp-ac="${k}" title="Aceitar este campo">✅</button>
+        <button class="btn mini" data-sugp-rej="${k}" title="Rejeitar este campo">✕</button></td></tr>`;
+    }).join("");
+    return `<div class="sug-item">
+      <div class="sug-cab">📇 <b>Perfil sugerido pela IA</b> — extraído dos documentos/site</div>
+      <table class="tbl"><thead><tr><th>Campo</th><th>Atual</th><th>Sugerido</th><th></th></tr></thead><tbody>${linhas}</tbody></table>
+      <div class="cta"><button class="btn mini primario" id="sugp-ac-vazios">✅ Preencher os campos vazios</button>
+      <button class="btn mini" id="sugp-rej">✕ Descartar tudo</button></div></div>`;
+  }
   function htmlSugestoes() {
     const sugs = PG.acoes.filter((a) => store.diag["_sug_" + a.id]);
-    if (!sugs.length) return "";
+    const blocoPerfil = htmlSugestaoPerfil();
+    if (!sugs.length && !blocoPerfil) return "";
     const nAlta = sugs.filter((a) => store.diag["_sug_" + a.id].confianca === "alta").length;
     return `<section class="card sug-panel">
-      <h2>🤖 Sugestões da IA aguardando revisão <span class="tag pend">${sugs.length}</span></h2>
+      <h2>🤖 Sugestões da IA aguardando revisão <span class="tag pend">${sugs.length + (blocoPerfil ? 1 : 0)}</span></h2>
       <p class="sub">Nada foi gravado no diagnóstico ainda — aceite ou rejeite cada sugestão. Ao aceitar, as de confiança baixa entram marcadas 🔶 verificar.</p>
-      <div class="cta">
+      ${blocoPerfil}
+      ${sugs.length ? `<div class="cta">
         <button class="btn primario" id="sug-ac-alta" ${nAlta ? "" : "disabled"}>✅ Aceitar as ${nAlta} de confiança alta</button>
         <button class="btn" id="sug-ac-todas">Aceitar todas</button>
         <button class="btn" id="sug-rej-todas">Descartar todas</button>
-      </div>
+      </div>` : ""}
       ${sugs.map((a) => {
         const s = store.diag["_sug_" + a.id];
         const atual = nivelDe(a.id);
@@ -1158,15 +1206,32 @@ Responda ESTRITAMENTE no schema JSON solicitado.`;
       }).join("")}
     </section>`;
   }
+  function aceitarCampoPerfil(k) {
+    const sp = store.diag["_sug_perfil"]; if (!sp || !(k in sp)) return;
+    store.perfil[k] = sp[k];
+    delete sp[k];
+    if (!Object.keys(sp).length) delete store.diag["_sug_perfil"];
+  }
   // aoMudar (opcional): callback(idsAceitos) usado pelo Piloto para re-renderizar
   // o overlay em vez das abas; sem ele, o comportamento padrão é mantido.
   function ligarSugestoes(el, aoMudar) {
     const depois = (msg, ids) => {
       salvar();
       if (aoMudar) aoMudar(ids || []);
-      else { renderDiagnostico(); renderPainel(); }
+      else { renderDiagnostico(); renderPainel(); renderClientes(); }
       if (msg) toast(msg);
     };
+    $$("[data-sugp-ac]", el).forEach((b) => b.onclick = () => { aceitarCampoPerfil(b.dataset.sugpAc); depois(); });
+    $$("[data-sugp-rej]", el).forEach((b) => b.onclick = () => {
+      const sp = store.diag["_sug_perfil"]; if (sp) { delete sp[b.dataset.sugpRej]; if (!Object.keys(sp).length) delete store.diag["_sug_perfil"]; }
+      depois();
+    });
+    if ($("#sugp-ac-vazios", el)) $("#sugp-ac-vazios", el).onclick = () => {
+      const sp = store.diag["_sug_perfil"] || {};
+      Object.keys(sp).forEach((k) => { if (!(store.perfil[k] || "").toString().trim()) aceitarCampoPerfil(k); });
+      depois("Campos vazios preenchidos — os divergentes ficam para decisão campo a campo.");
+    };
+    if ($("#sugp-rej", el)) $("#sugp-rej", el).onclick = () => { delete store.diag["_sug_perfil"]; depois(); };
     $$("[data-sug-ac]", el).forEach((b) => b.onclick = () => { aceitarSugestao(b.dataset.sugAc); depois(null, [b.dataset.sugAc]); });
     $$("[data-sug-rej]", el).forEach((b) => b.onclick = () => { delete store.diag["_sug_" + b.dataset.sugRej]; depois(); });
     if ($("#sug-ac-alta", el)) $("#sug-ac-alta", el).onclick = () => {

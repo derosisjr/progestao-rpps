@@ -88,6 +88,18 @@ SCHEMA = {
                 "required": ["item", "publicado"], "additionalProperties": False,
             },
         },
+        # Dados cadastrais explícitos no material (opcional; espelha o perfil do app)
+        "perfil": {
+            "type": "object", "additionalProperties": False,
+            "properties": {
+                "rppsNome": {"type": "string"}, "rppsCnpj": {"type": "string"},
+                "enteNome": {"type": "string"}, "enteCnpj": {"type": "string"},
+                "municipio": {"type": "string"}, "uf": {"type": "string"}, "site": {"type": "string"},
+                "respEnte": {"type": "string"}, "respEnteCargo": {"type": "string"},
+                "respUG": {"type": "string"}, "respUGCargo": {"type": "string"},
+                "presConselhoDelib": {"type": "string"},
+            },
+        },
     },
     "required": ["acoes", "transparencia"],
     "additionalProperties": False,
@@ -103,6 +115,7 @@ Regras:
 - Em "lacunas", liste objetivamente o que falta para subir de nível.
 - Avalie também cada item do rol de Transparência (a-r) como publicado (true/false) conforme o site.
 - Quando o material indicar a URL pública onde um item do rol está publicado, informe-a no campo "url" do item (o auditor confere a evidência pelo link).
+- Extraia os dados cadastrais do RPPS no objeto "perfil" — SOMENTE quando explícitos nos documentos/site (nome e CNPJ da unidade gestora e do ente, município/UF, site oficial, responsáveis e cargos, presidente do Conselho Deliberativo). Nunca deduza: campo sem evidência textual fica de fora.
 
 RUBRICA DAS 24 AÇÕES:
 {rubrica}
