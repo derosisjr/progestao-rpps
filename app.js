@@ -711,6 +711,38 @@
       fr.readAsText(file);
     });
   }
+  // ── Extração de texto de PDF no navegador (pdf.js via CDN, sob demanda) ─────
+  // Texto extraído custa ~1/4 dos tokens de um PDF processado como imagem; PDFs
+  // escaneados (quase sem texto) continuam indo como documento (visão da IA).
+  let _pdfjs = null;
+  function carregarPdfjs() {
+    if (_pdfjs) return _pdfjs;
+    _pdfjs = new Promise((res, rej) => {
+      if (window.pdfjsLib) return res(window.pdfjsLib);
+      const s = document.createElement("script");
+      s.src = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js";
+      s.onload = () => {
+        try { window.pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js"; } catch (e) {}
+        res(window.pdfjsLib);
+      };
+      s.onerror = () => { _pdfjs = null; rej(new Error("pdf.js indisponível")); };
+      document.head.appendChild(s);
+    });
+    return _pdfjs;
+  }
+  async function extrairTextoPdf(file) {
+    const pdfjs = await carregarPdfjs();
+    const doc = await pdfjs.getDocument({ data: await file.arrayBuffer() }).promise;
+    let texto = "";
+    for (let p = 1; p <= doc.numPages; p++) {
+      const pg = await doc.getPage(p);
+      const tc = await pg.getTextContent();
+      texto += tc.items.map((it) => it.str).join(" ") + "\n";
+    }
+    const mediaPorPag = texto.replace(/\s+/g, " ").length / Math.max(doc.numPages, 1);
+    try { doc.destroy(); } catch (e) {}
+    return mediaPorPag < 200 ? null : texto; // <200 chars/página ≈ escaneado
+  }
   function adicionarArquivos(fileList) {
     const aceitos = ["pdf", "png", "jpg", "jpeg", "txt", "md"];
     let total = analiseDocs.arquivos.reduce((s, f) => s + f.tamanho, 0);
@@ -833,7 +865,9 @@ Produza um RELATÓRIO em Markdown com: (1) tabela do rol a-r → situação/URL/
   async function auditarSiteCore(url, setStatus) {
     setStatus("auditando o site com IA… (pode levar alguns minutos)");
     const tools = [{ type: "web_fetch_20260209", name: "web_fetch", max_uses: 15, max_content_tokens: 100000 }];
-    const msgs = [{ role: "user", content: promptSiteIA(url) }];
+    // cache_control no prompt: as rodadas de continuação (pause_turn) reenviam a
+    // conversa inteira — o prefixo cacheado paga 10% em cada rodada seguinte.
+    const msgs = [{ role: "user", content: [{ type: "text", text: promptSiteIA(url), cache_control: { type: "ephemeral" } }] }];
     let rel = "", rodadas = 0;
     for (;;) {
       const res = await chamarClaude(null, (t) => setStatus("auditando… " + t.length + " caracteres do relatório"), { tools, messages: msgs, max_tokens: 16000 });
@@ -946,13 +980,22 @@ Responda ESTRITAMENTE no schema JSON solicitado.`;
   // (aba Diagnóstico ou Piloto) aplica via aplicarAnalise e limpa os arquivos.
   async function analisarCore(setStatus) {
     setStatus("lendo arquivos…");
-    const blocos = [];
+    // Prompt fixo PRIMEIRO e com cache (prefixo estável = 90% de desconto na
+    // parte repetida entre chamadas próximas); documentos e contexto variável
+    // vêm depois. PDFs com camada de texto vão como texto extraído (mais barato).
+    const blocos = [{ type: "text", text: promptAnalise(), cache_control: { type: "ephemeral" } }];
     for (const f of analiseDocs.arquivos) {
-      if (MIME_DOC[f.ext]) blocos.push({ type: "document", title: f.nome, source: { type: "base64", media_type: MIME_DOC[f.ext], data: await lerComoBase64(f.file) } });
+      if (MIME_DOC[f.ext]) {
+        let txt = null;
+        try { setStatus("extraindo texto de " + f.nome + "…"); txt = await extrairTextoPdf(f.file); }
+        catch (e) { /* pdf.js indisponível (offline) → envia como documento */ }
+        if (txt) blocos.push({ type: "text", text: `### DOCUMENTO (texto extraído): ${f.nome}\n${txt.slice(0, 200000)}` });
+        else blocos.push({ type: "document", title: f.nome, source: { type: "base64", media_type: MIME_DOC[f.ext], data: await lerComoBase64(f.file) } });
+      }
       else if (MIME_IMG[f.ext]) blocos.push({ type: "image", source: { type: "base64", media_type: MIME_IMG[f.ext], data: await lerComoBase64(f.file) } });
       else { const t = await lerComoTexto(f.file); blocos.push({ type: "text", text: `### DOCUMENTO: ${f.nome}\n${t.slice(0, 60000)}` }); }
     }
-    let corpo = promptAnalise();
+    let corpo = "";
     if (analiseDocs.catalogo) {
       const c = analiseDocs.catalogo;
       const resumo = { site: c.site, transparencia: c.transparencia, arquivos: c.arquivos, nao_encontrados: c.nao_encontrados };
@@ -960,7 +1003,7 @@ Responda ESTRITAMENTE no schema JSON solicitado.`;
     }
     if (store.diag["_site_rel"]) corpo += `\n\n=== AUDITORIA DO SITE (IA server-side) ===\n${store.diag["_site_rel"].slice(0, 30000)}`;
     if ((analiseDocs.siteTxt || "").trim()) corpo += `\n\n=== TEXTO DO SITE DO RPPS (colado) ===\n${analiseDocs.siteTxt.slice(0, 40000)}`;
-    blocos.push({ type: "text", text: corpo });
+    if (corpo) blocos.push({ type: "text", text: corpo });
 
     setStatus(`analisando ${analiseDocs.arquivos.length} documento(s)… (1 a 3 min)`);
     const res = await chamarClaude(blocos, null, {

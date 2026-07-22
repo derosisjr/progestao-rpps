@@ -31,8 +31,26 @@ from coletor import coletar
 from rubrica import ACOES, MODELO, TRANSPARENCIA  # rubrica compartilhada (espelha dados.js)
 
 
+def extrair_texto_pdf(caminho):
+    """Texto do PDF via PyMuPDF; None quando escaneado (quase sem texto) ou sem fitz.
+    Texto extraído custa ~1/4 dos tokens de um PDF processado como imagem."""
+    try:
+        import fitz  # pymupdf
+    except ImportError:
+        return None
+    try:
+        doc = fitz.open(caminho)
+        texto = "\n".join(pg.get_text() for pg in doc)
+        n = max(doc.page_count, 1)
+        doc.close()
+        return texto if len(texto.strip()) / n >= 200 else None  # <200 chars/página ≈ escaneado
+    except Exception:
+        return None
+
+
 def carregar_docs(pasta):
-    """Lê PDFs (como blocos document base64) e textos (.txt/.md) da pasta."""
+    """Lê PDFs (texto extraído quando possível; senão bloco document base64)
+    e textos (.txt/.md) da pasta."""
     blocos, txt_inline = [], []
     p = Path(pasta)
     if not p.exists():
@@ -40,11 +58,16 @@ def carregar_docs(pasta):
         return blocos, txt_inline
     for f in sorted(p.rglob("*")):
         if f.suffix.lower() == ".pdf":
-            data = base64.standard_b64encode(f.read_bytes()).decode("ascii")
-            blocos.append({"type": "document",
-                           "source": {"type": "base64", "media_type": "application/pdf", "data": data},
-                           "title": f.name})
-            print(f"  · PDF: {f.name} ({f.stat().st_size // 1024} KB)")
+            txt = extrair_texto_pdf(f)
+            if txt:
+                txt_inline.append(f"### {f.name} (texto extraído)\n{txt[:200000]}")
+                print(f"  · PDF→texto: {f.name} ({len(txt) // 1000} mil chars)")
+            else:
+                data = base64.standard_b64encode(f.read_bytes()).decode("ascii")
+                blocos.append({"type": "document",
+                               "source": {"type": "base64", "media_type": "application/pdf", "data": data},
+                               "title": f.name})
+                print(f"  · PDF (visão): {f.name} ({f.stat().st_size // 1024} KB)")
         elif f.suffix.lower() in (".txt", ".md"):
             txt_inline.append(f"### {f.name}\n{f.read_text('utf-8', 'ignore')[:20000]}")
             print(f"  · Texto: {f.name}")
@@ -168,17 +191,21 @@ def analisar(docs, site_urls, dry_run=False, saida="analise.json", pasta_coleta=
     transp = "\n".join(f"{k}: {v}" for k, v in TRANSPARENCIA)
     instrucoes = PROMPT.format(rubrica=rubrica, transp=transp)
 
-    conteudo = list(blocos)
-    corpo = instrucoes
+    # Prompt fixo PRIMEIRO e com cache (prefixo estável = 90% de desconto na
+    # parte repetida entre chamadas próximas); docs e contexto variável depois.
+    conteudo = [{"type": "text", "text": instrucoes, "cache_control": {"type": "ephemeral"}}]
+    conteudo += list(blocos)
+    corpo = ""
     if txt_inline:
-        corpo += "\n\n=== DOCUMENTOS (texto) ===\n" + "\n\n".join(txt_inline)
+        corpo += "=== DOCUMENTOS (texto) ===\n" + "\n\n".join(txt_inline)
     if site_txt:
         corpo += site_txt
-    conteudo.append({"type": "text", "text": corpo})
+    if corpo:
+        conteudo.append({"type": "text", "text": corpo})
 
     if dry_run:
-        print(f"[dry-run] {len(blocos)} PDF(s), {len(txt_inline)} texto(s), "
-              f"{len(site_txt)} chars de site. Prompt: {len(corpo)} chars. Nada enviado à API.")
+        print(f"[dry-run] {len(blocos)} PDF(s) em visão, {len(txt_inline)} texto(s), "
+              f"{len(site_txt)} chars de site. Prompt: {len(instrucoes) + len(corpo)} chars. Nada enviado à API.")
         return 0
 
     try:
