@@ -102,6 +102,31 @@ dialog.dlg::backdrop { background: rgb(6 14 26 / .55); }
 .dlg-head h3 { margin: 0; font-size: 1rem; color: #fff; }
 .dlg-body { padding: 16px 18px; overflow: auto; max-height: min(74vh, 720px); }
 .dest-cab { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.dlg-mini { width: min(460px, 92vw); }
+.dlg-mini h3 { margin: 0 0 10px; }
+.dlg-mini input { width: 100%; background: var(--paper); color: var(--ink); border: 1px solid var(--line); border-radius: 7px; padding: 8px 10px; font-size: .92rem; }
+
+/* Paleta de comandos (Ctrl/⌘+K) */
+.dlg-k { width: min(560px, 94vw); margin-top: 10vh; }
+.k-wrap { padding: 10px; }
+#k-inp { width: 100%; background: var(--paper); color: var(--ink); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; font-size: .95rem; }
+#k-lista { list-style: none; margin: 8px 0 0; padding: 0; max-height: 46vh; overflow: auto; }
+#k-lista li { padding: 8px 10px; border-radius: 7px; cursor: pointer; font-size: .9rem; }
+#k-lista li:hover, #k-lista li.sel { background: color-mix(in oklab, var(--card), var(--gold) 16%); }
+#k-lista li.vazio { color: var(--muted); cursor: default; }
+
+/* Empty states */
+.vazio-tela { text-align: center; padding: 44px 24px; }
+.vazio-tela .vazio-ico .ico { width: 52px; height: 52px; color: var(--gold); stroke-width: 1.4; }
+.vazio-tela .cta { justify-content: center; }
+
+/* Toasts com fila */
+#toasts { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 90; display: flex; flex-direction: column; gap: 6px; align-items: center; }
+.toast-item { background: var(--navy); color: #fff; border-radius: 999px; padding: 9px 18px; font-size: .86rem; box-shadow: var(--sombra-2);
+  opacity: 0; translate: 0 8px; transition: opacity .25s ease, translate .25s ease; max-width: min(640px, 92vw); }
+.toast-item.show { opacity: 1; translate: 0 0; }
+.toast-aviso { background: #7c3a08; } .toast-ok { background: var(--ok); }
+@media (prefers-reduced-motion: reduce) { .toast-item { transition: none; } }
 
 /* Painel destaque */
 .destaque { border-color: var(--gold); }

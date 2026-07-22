@@ -53,7 +53,8 @@
     carregarCliente();
     // limpa a área de upload (arquivos/catálogo pertencem ao cliente anterior)
     analiseDocs.arquivos = []; analiseDocs.siteTxt = ""; analiseDocs.siteUrl = ""; analiseDocs.catalogo = null;
-    renderTudo(); renderClientes();
+    if (typeof comTransicao === "function") comTransicao(() => { renderTudo(); renderClientes(); });
+    else { renderTudo(); renderClientes(); }
   }
   function novoCliente() {
     const id = "c" + Date.now();
@@ -222,9 +223,21 @@
   }
 
   // ── Navegação por abas ────────────────────────────────────────────────────────
+  // View Transitions (progressive enhancement): fade suave entre abas quando o
+  // navegador suporta; sem suporte, comportamento idêntico ao anterior.
+  const comTransicao = (fn) => {
+    if (document.startViewTransition && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      const t = document.startViewTransition(fn);
+      // transição pode ser pulada (aba oculta etc.) — não é erro
+      if (t && t.ready) t.ready.catch(() => {});
+      if (t && t.finished) t.finished.catch(() => {});
+    } else fn();
+  };
   function irPara(hash) {
-    $$(".aba").forEach((b) => b.setAttribute("aria-selected", b.dataset.aba === hash));
-    $$(".painel").forEach((p) => (p.hidden = p.id !== "p-" + hash));
+    comTransicao(() => {
+      $$(".aba").forEach((b) => b.setAttribute("aria-selected", b.dataset.aba === hash));
+      $$(".painel").forEach((p) => (p.hidden = p.id !== "p-" + hash));
+    });
     location.hash = hash;
     window.scrollTo(0, 0);
   }
@@ -520,6 +533,46 @@
   }
   const abrirPerfilDlg = () => abrirDlg("#dlg-perfil", htmlPerfilForm(), ligarPerfilForm);
   const abrirConfigDlg = () => abrirDlg("#dlg-config", htmlFerramentas(), ligarFerramentas);
+
+  // ── Paleta de comandos (Ctrl/⌘+K): abas, clientes, ações e documentos ────────
+  function comandosK() {
+    const abas = { painel: "Painel", diagnostico: "Diagnóstico", plano: "Plano de Trabalho", dossie: "Dossiê & Documentos", agenda: "Agenda" };
+    const cmds = Object.entries(abas).map(([h, n]) => ({ t: "Ir para: " + n, run: () => irPara(h) }));
+    cmds.push({ t: "🚀 Piloto de Certificação", run: abrirPiloto });
+    cmds.push({ t: "🧭 Assistente de diagnóstico", run: abrirAssistente });
+    cmds.push({ t: "✎ Perfil do RPPS", run: abrirPerfilDlg });
+    cmds.push({ t: "⚙ Configurações", run: abrirConfigDlg });
+    CLIENTES.forEach((id) => { if (id !== ATIVO) cmds.push({ t: "Trocar para cliente: " + nomeCliente(id), run: () => trocarCliente(id) }); });
+    PG.acoes.forEach((a) => cmds.push({ t: `Documento ${a.id} — ${a.artefato.titulo}`, run: () => abrirDocumento(a.id) }));
+    return cmds;
+  }
+  let kSel = 0, kItens = [];
+  function renderK(filtro) {
+    const q = semAcento((filtro || "").trim());
+    kItens = comandosK().filter((c) => !q || semAcento(c.t).indexOf(q) >= 0).slice(0, 12);
+    kSel = Math.min(kSel, Math.max(0, kItens.length - 1));
+    $("#k-lista").innerHTML = kItens.map((c, i) =>
+      `<li class="${i === kSel ? "sel" : ""}" data-k="${i}">${esc(c.t)}</li>`).join("") || '<li class="vazio">nada encontrado</li>';
+    $$("#k-lista [data-k]").forEach((li) => li.onclick = () => rodarK(+li.dataset.k));
+  }
+  function rodarK(i) {
+    const c = kItens[i]; if (!c) return;
+    $("#dlg-k").close();
+    c.run();
+  }
+  function abrirK() {
+    const d = $("#dlg-k"); if (!d || !d.showModal) return;
+    kSel = 0;
+    const inp = $("#k-inp"); inp.value = "";
+    renderK("");
+    inp.oninput = () => { kSel = 0; renderK(inp.value); };
+    inp.onkeydown = (e) => {
+      if (e.key === "ArrowDown") { e.preventDefault(); kSel = Math.min(kSel + 1, kItens.length - 1); renderK(inp.value); }
+      else if (e.key === "ArrowUp") { e.preventDefault(); kSel = Math.max(kSel - 1, 0); renderK(inp.value); }
+      else if (e.key === "Enter") { e.preventDefault(); rodarK(kSel); }
+    };
+    d.showModal(); inp.focus();
+  }
 
   // ── Painel da Carteira (visão da assessoria: todos os RPPS de uma vez) ───────
   function htmlCarteira() {
@@ -1775,6 +1828,19 @@ Produza apenas o documento, sem comentários fora dele.`;
     const pend = PG.acoes.filter((a) => nivelEfetivo(a.id) < L).length;
     const ip = indiceProntidao();
     const transpOk = PG.transparencia.filter((t) => store.diag["_tr_" + t.k]).length;
+    const respondidas = PG.acoes.filter((a) => nivelEfetivo(a.id) > 0).length;
+    if (respondidas === 0 && ip.prontas === 0) {
+      el.innerHTML = `<div class="vazio-tela card">
+        <div class="vazio-ico">${ico("pasta")}</div>
+        <h2>Dossiê ainda vazio</h2>
+        <p class="sub">O Dossiê nasce do diagnóstico: preencha as 24 ações e volte aqui para gerar os documentos,
+        marcar evidências e anexar os arquivos que a certificadora vai pedir.</p>
+        <div class="cta"><button class="btn primario" id="vz-piloto">🚀 Rodar o Piloto de Certificação</button>
+        <button class="btn" id="vz-assist">🧭 Responder com o Assistente</button></div></div>`;
+      $("#vz-piloto").onclick = abrirPiloto;
+      $("#vz-assist").onclick = abrirAssistente;
+      return;
+    }
     el.innerHTML = `<div class="topo-aba"><h2>Dossiê, Documentos &amp; Pré-auditoria — Nível ${romano[L]}</h2>
       <p class="sub">Ação por ação: gere o <b>documento-entregável</b> (📄 na linha), marque cada evidência como <b>✔ pronta</b> / <b>N.A.</b> e <b>📎 anexe</b> o arquivo real. O índice abaixo mostra o quanto o RPPS está preparado. ${pend ? `<b>${pend}</b> ação(ões) ainda pendente(s) para o nível-alvo.` : "Todas as ações no nível — junte os anexos e agende a auditoria."}</p>
       <div class="prontidao"><span class="prontidao-num">${ip.pct}%</span>
@@ -1834,9 +1900,9 @@ Produza apenas o documento, sem comentários fora dele.`;
       abrirAnexo(id, +i);
     });
     $$("[data-tr]", el).forEach((c) => c.onchange = () => { store.diag["_tr_" + c.dataset.tr] = c.checked; salvar(); renderDossie(); renderPainel(); });
-    $$("[data-trurl]", el).forEach((b) => b.onclick = () => {
+    $$("[data-trurl]", el).forEach((b) => b.onclick = async () => {
       const k = b.dataset.trurl;
-      const u = prompt(`URL pública do item ${k}) do rol de transparência:`, store.diag["_trurl_" + k] || "");
+      const u = await dialogInput(`URL pública do item ${k}) do rol de transparência`, store.diag["_trurl_" + k] || "", "https://…");
       if (u === null) return;
       if (u.trim()) store.diag["_trurl_" + k] = u.trim(); else delete store.diag["_trurl_" + k];
       salvar(); renderDossie();
@@ -1972,9 +2038,31 @@ Produza apenas o documento, sem comentários fora dele.`;
   function baixarDoc(nomeBase, md, titulo) {
     baixar(nomeBase + ".doc", docHtml(md, titulo || nomeBase), "application/msword");
   }
-  function toast(msg) {
-    let t = $("#toast"); if (!t) { t = document.createElement("div"); t.id = "toast"; document.body.appendChild(t); }
-    t.textContent = msg; t.classList.add("show"); setTimeout(() => t.classList.remove("show"), 1600);
+  // Toasts com fila (vários avisos seguidos não se atropelam) e tipo opcional.
+  function toast(msg, tipo) {
+    let box = $("#toasts"); if (!box) { box = document.createElement("div"); box.id = "toasts"; document.body.appendChild(box); }
+    const t = document.createElement("div");
+    t.className = "toast-item" + (tipo ? " toast-" + tipo : "");
+    t.textContent = (tipo === "aviso" ? "⚠ " : tipo === "ok" ? "✓ " : "") + msg;
+    box.appendChild(t);
+    requestAnimationFrame(() => t.classList.add("show"));
+    setTimeout(() => { t.classList.remove("show"); setTimeout(() => t.remove(), 350); }, 2200);
+    while (box.children.length > 3) box.firstChild.remove();
+  }
+  // Input em dialog (substitui o prompt() nativo) — devolve string ou null.
+  function dialogInput(titulo, valor, placeholder) {
+    return new Promise((res) => {
+      const d = $("#dlg-input"); if (!d || !d.showModal) return res(prompt(titulo, valor || ""));
+      $("#dlgi-tit").textContent = titulo;
+      const inp = $("#dlgi-val"); inp.value = valor || ""; inp.placeholder = placeholder || "";
+      let feito = false;
+      const fim = (v) => { if (feito) return; feito = true; d.close(); res(v); };
+      $("#dlgi-ok").onclick = () => fim(inp.value);
+      $("#dlgi-cancel").onclick = () => fim(null);
+      inp.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); fim(inp.value); } };
+      d.oncancel = () => { if (!feito) { feito = true; res(null); } };
+      d.showModal(); inp.focus(); inp.select();
+    });
   }
 
   // ── Render: Agenda de conformidade recorrente ────────────────────────────────
@@ -2503,6 +2591,9 @@ h1{color:#0c1b30}.card{background:#fffdf8;border:1px solid #e2dccd;border-radius
     $("#drawer-x").onclick = fecharDrawer;
     $("#drawer-back").onclick = fecharDrawer;
     document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("#drawer").hidden) fecharDrawer(); });
+    document.addEventListener("keydown", (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); abrirK(); }
+    });
     $("#btn-ajuda").onclick = abrirAjuda;
     if ($("#btn-config")) $("#btn-config").onclick = abrirConfigDlg;
     // dialogs: fechar no ✕ e re-renderizar o Painel ao fechar (dados podem ter mudado)

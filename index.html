@@ -70,6 +70,24 @@
     <div class="dlg-body"></div>
   </dialog>
 
+  <!-- Input em dialog (substitui prompt nativo) -->
+  <dialog id="dlg-input" class="dlg dlg-mini" aria-labelledby="dlgi-tit">
+    <div class="dlg-body">
+      <h3 id="dlgi-tit"></h3>
+      <input id="dlgi-val" type="text">
+      <div class="cta"><button class="btn primario" id="dlgi-ok">Salvar</button>
+        <button class="btn" id="dlgi-cancel">Cancelar</button></div>
+    </div>
+  </dialog>
+
+  <!-- Paleta de comandos (Ctrl/⌘+K) -->
+  <dialog id="dlg-k" class="dlg dlg-k" aria-label="Paleta de comandos">
+    <div class="k-wrap">
+      <input id="k-inp" type="search" placeholder="Buscar: abas, clientes, ações, documentos…  (Esc fecha)" autocomplete="off">
+      <ul id="k-lista"></ul>
+    </div>
+  </dialog>
+
   <!-- Drawer deslizante genérico (documento único, ajuda, proposta, portal…) -->
   <div id="drawer" class="drawer" hidden>
     <div class="drawer-back" id="drawer-back"></div>
