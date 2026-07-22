@@ -297,7 +297,43 @@
     return { nc, prox, pend: lac.pendentes.length, ess: lac.av.essFalta.length };
   }
 
-  // ── Render: Painel ────────────────────────────────────────────────────────────
+  // ── Render: Painel (cockpit — progressive disclosure: perfil e configurações
+  // vivem em <dialog>; o Painel mostra estado e próximos passos) ───────────────
+  function svgGauge(nc) {
+    const C = Math.PI * 54; // semicircunferência r=54
+    const pct = nc / 4;
+    return `<svg viewBox="0 0 140 84" class="kpi-gauge" aria-hidden="true">
+      <path d="M16 76 A54 54 0 0 1 124 76" fill="none" stroke="var(--paper-2)" stroke-width="12" stroke-linecap="round"/>
+      ${nc ? `<path d="M16 76 A54 54 0 0 1 124 76" fill="none" stroke="currentColor" stroke-width="12" stroke-linecap="round"
+        stroke-dasharray="${(pct * C).toFixed(1)} ${C.toFixed(1)}"/>` : ""}
+      <text x="70" y="70" text-anchor="middle" class="kpi-gauge-txt">${nc ? romano[nc] : "—"}</text></svg>`;
+  }
+  function svgAnel(pct) {
+    const C = 2 * Math.PI * 26;
+    return `<svg viewBox="0 0 64 64" class="kpi-anel" aria-hidden="true">
+      <circle cx="32" cy="32" r="26" fill="none" stroke="var(--paper-2)" stroke-width="7"/>
+      <circle cx="32" cy="32" r="26" fill="none" stroke="currentColor" stroke-width="7" stroke-linecap="round"
+        stroke-dasharray="${(pct / 100 * C).toFixed(1)} ${C.toFixed(1)}" transform="rotate(-90 32 32)"/>
+      <text x="32" y="37" text-anchor="middle" class="kpi-anel-txt">${pct}%</text></svg>`;
+  }
+  function htmlKpis() {
+    const nc = nivelCertificavel();
+    const ip = indiceProntidao();
+    const transpOk = PG.transparencia.filter((t) => store.diag["_tr_" + t.k]).length;
+    const marco = proximoMarco(store.perfil);
+    return `<div class="kpis">
+      <div class="kpi kpi-nivel n${nc}" title="Nível que o RPPS certificaria hoje, pela regra do Manual (limiar + essenciais + 50% por dimensão)">
+        ${svgGauge(nc)}<div><b>Nível certificável</b><small>${nc ? "Nível " + romano[nc] + " hoje" : "ainda não certificável"}</small></div></div>
+      <div class="kpi kpi-pront" title="Evidências marcadas como prontas na aba Dossiê (N.A. não contam)">
+        ${svgAnel(ip.pct)}<div><b>Prontidão p/ auditoria</b><small>${ip.prontas}/${ip.total} evidências prontas</small></div></div>
+      <div class="kpi" title="Itens do rol a-r publicados no site (ação 2.8)">
+        <div class="kpi-num">${transpOk}<small>/${PG.transparencia.length}</small></div>
+        <div><b>Transparência</b><small>itens do rol no site</small></div></div>
+      <div class="kpi ${marco ? "urg-" + marco.urgencia : ""}">
+        ${ico("calendario")}<div><b>${marco ? esc(marco.tipo) : "Próximo marco"}</b>
+        <small>${marco ? marco.data + (marco.dias < 0 ? ` · vencido há ${-marco.dias} d` : ` · em ${marco.dias} d`) : "informe as datas no perfil"}</small></div></div>
+    </div>`;
+  }
   function renderPainel() {
     const nc = nivelCertificavel();
     const p = store.perfil;
@@ -307,15 +343,13 @@
     const rota = rotaRecomendada();
     const el = $("#p-painel");
     const passoDiag = respondidas === 0 ? 0 : (respondidas < PG.totalAcoes ? 1 : 2);
-    const marco = proximoMarco(p);
-    const ip = indiceProntidao();
     el.innerHTML = htmlBackupAviso() + htmlCarteira() + (respondidas === 0 ? `
       <section class="card pil-banner">
         <h2>🚀 Piloto de Certificação</h2>
         <p class="sub">Cliente novo? Cole o site + arraste os PDFs e prepare este RPPS em uma sessão:
         diagnóstico, perfil, transparência com URLs, plano com prazos e kit de documentos — com o seu aceite em cada passo.</p>
         <div class="cta"><button class="btn primario" id="btn-piloto">Iniciar Piloto ▸</button></div>
-      </section>` : "") + `
+      </section>` : "") + htmlKpis() + `
       <section class="fluxo card">
         <h2>Como certificar em 4 passos</h2>
         <div class="passos">
@@ -332,137 +366,119 @@
             : `<b>🏆 Nível IV pleno</b> — mantenha o monitoramento para a renovação (a cada 3 anos).`}
         </div>
       </section>
-      <div class="grid2">
-        <section class="card">
-          <h2>Perfil do RPPS</h2>
-          <div class="form">
-            ${campo("enteNome", "Ente federativo")}
-            <div class="linha2">${campo("municipio", "Município")}${campo("uf", "UF")}</div>
-            ${campo("enteCnpj", "CNPJ do ente")}
-            ${campo("rppsNome", "Unidade Gestora (RPPS)")}
-            ${campo("rppsCnpj", "CNPJ da UG")}
-            <div class="linha2">${campo("respEnte", "Responsável do ente")}${campo("respEnteCargo", "Cargo")}</div>
-            <div class="linha2">${campo("respUG", "Responsável da UG")}${campo("respUGCargo", "Cargo")}</div>
-            ${campo("presConselhoDelib", "Presidente do Conselho Deliberativo")}
-            ${campo("site", "Site do RPPS (URL)")}
-            <div class="linha2">
-              <label>Nota ISP (Gestão e Transparência)
-                <select data-perfil="ispNota">
-                  <option value="">—</option><option>A</option><option>B</option><option>C</option><option>D</option>
-                </select></label>
-              <label class="chkline"><input type="checkbox" data-perfil="usaTransicao"> Aplicar regra de transição (2.2.3.1)</label>
-            </div>
-            <label class="chkline"><input type="checkbox" data-perfil="dispensaComite"> Dispensado do Comitê de Investimentos (art. 280)</label>
-            <h3 class="perfil-sub">Ciclo da certificação</h3>
-            <div class="linha2">
-              <label>Data de adesão (Termo)<input type="date" data-perfil="dataAdesao"></label>
-              <label>Data da certificação<input type="date" data-perfil="dataCertificacao"></label>
-            </div>
-            <div class="linha2">
-              <label>Nível obtido
-                <select data-perfil="nivelObtido">
-                  <option value="">— (não certificado)</option>
-                  ${[1,2,3,4].map((L)=>`<option value="${L}">Nível ${romano[L]}</option>`).join("")}
-                </select></label>
-              ${campo("certificadora", "Entidade certificadora")}
-            </div>
-            <label>Carteira de investimentos (R$) — habilita o cálculo CMN 5.272 no Relatório Executivo
-              <input data-perfil="carteiraValor" type="text" placeholder="ex.: 150.000.000"></label>
-          </div>
-        </section>
-        <section class="card destaque">
-          <h2>Nível certificável hoje</h2>
-          <div class="gauge n${nc}">${nc ? "Nível " + romano[nc] : "Não certificável"}</div>
-          <p class="sub">${respondidas}/${PG.totalAcoes} ações preenchidas no diagnóstico.</p>
-          ${barrasNiveis()}
+      <section class="card destaque">
+        <div class="dest-cab"><h2>Rumo ao nível-alvo</h2>
           <div class="alvo">
             <label>Nível-alvo:
               <select id="sel-alvo">${[1,2,3,4].map((L)=>`<option value="${L}" ${alvo===L?"selected":""}>Nível ${romano[L]}</option>`).join("")}</select>
             </label>
             <span class="tag ${lac.av.ok?"ok":"pend"}">${lac.av.ok?"Alvo atingido":`Faltam ${lac.pendentes.length} ação(ões)`}</span>
-          </div>
-          <p class="sub">Para o Nível ${romano[alvo]}: ${lac.av.countGeL}/${lac.av.limiar} ações no nível${lac.av.essFalta.length?` · ${lac.av.essFalta.length} essencial(is) pendente(s)`:""}${lac.av.dimFalta&&lac.av.dimFalta.length?` · dimensão abaixo de 50%: ${lac.av.dimFalta.map((D)=>PG.dimensoes[D]).join(", ")}`:""}.</p>
-          ${marco ? `<p class="marco urg-${marco.urgencia}">📅 <b>${marco.tipo}:</b> ${marco.data} ${marco.dias < 0 ? `— <b>vencido há ${-marco.dias} dia(s)</b>` : `(em ${marco.dias} dia(s))`}</p>` : ""}
-          <p class="sub">🗂 Prontidão para auditoria: <b>${ip.pct}%</b> (${ip.prontas}/${ip.total} evidências prontas — aba Dossiê).</p>
-          <div class="cta">
-            <button class="btn primario" id="btn-assist">${ico("bussola")} Assistente de diagnóstico</button>
-            <button class="btn" onclick="location.hash='plano'">Ver Plano de Trabalho</button>
-            <button class="btn" id="btn-relexec">${ico("doc")} Relatório executivo (Word)</button>
-          </div>
-        </section>
-      </div>
-      <section class="card ferr">
-        <h2>Ferramentas</h2>
-        <div class="ferr-grid">
-          <label>Chave da Claude API (para gerar minutas dentro do app)
-            <input type="password" id="inp-apikey" placeholder="sk-ant-…" value="${esc(localStorage.getItem("pg_apikey") || "")}">
-            <small>Fica salva só neste navegador. Alternativa sem chave no navegador: gerar o kit em lote com <code>gerador.py</code>.</small></label>
-          <div class="ferr-btns">
-            <button class="btn" id="btn-exp-diag">${ico("baixar")} Exportar diagnóstico (.json)</button>
-            <label class="btn import-lbl">${ico("importar")} Importar diagnóstico<input type="file" id="imp-diag" accept=".json" hidden></label>
-            <button class="btn" id="btn-exp-tudo">${ico("salvar")} Exportar tudo (backup)</button>
-            <label class="btn import-lbl">${ico("importar")} Importar tudo<input type="file" id="imp-tudo" accept=".json" hidden></label>
-            <small>O .json exportado alimenta o <code>gerador.py --diagnostico</code> e leva os dados a outra máquina. "Exportar tudo" salva todos os RPPS da carteira num único backup.</small>
-          </div>
-        </div>
-        <div class="ferr-ass">
-          <h3 class="perfil-sub">Marca da assessoria (white-label — sai nos documentos e no portal)</h3>
-          <label>Assessoria — nome
-            <input id="inp-ass-nome" value="${esc((lerLS("pg_assessoria", {}) || {}).nome || "")}" placeholder="ex.: XYZ Consultoria Previdenciária"></label>
-          <label>Assessoria — contato
-            <input id="inp-ass-contato" value="${esc((lerLS("pg_assessoria", {}) || {}).contato || "")}" placeholder="ex.: contato@xyz.com.br · (13) 99999-0000"></label>
-          <div class="linha2">
-            <label class="btn import-lbl">🖼 Logo da assessoria<input type="file" id="inp-ass-logo" accept="image/*" hidden></label>
-            <span class="sub" id="ass-logo-nome">${(lerLS("pg_assessoria", {}) || {}).logo ? "logo carregada ✓ (clique p/ trocar)" : "opcional — aparece na capa dos documentos"}</span>
-          </div>
+          </div></div>
+        <p class="sub">${respondidas}/${PG.totalAcoes} ações preenchidas no diagnóstico.</p>
+        ${barrasNiveis()}
+        <p class="sub">Para o Nível ${romano[alvo]}: ${lac.av.countGeL}/${lac.av.limiar} ações no nível${lac.av.essFalta.length?` · ${lac.av.essFalta.length} essencial(is) pendente(s)`:""}${lac.av.dimFalta&&lac.av.dimFalta.length?` · dimensão abaixo de 50%: ${lac.av.dimFalta.map((D)=>PG.dimensoes[D]).join(", ")}`:""}.</p>
+        <div class="cta">
+          <button class="btn primario" id="btn-assist">${ico("bussola")} Assistente de diagnóstico</button>
+          <button class="btn" onclick="location.hash='plano'">Ver Plano de Trabalho</button>
+          <button class="btn" id="btn-relexec">${ico("doc")} Relatório executivo (Word)</button>
+          <button class="btn" id="btn-perfil">${ico("lapis")} Perfil do RPPS</button>
+          <button class="btn" id="btn-config2">⚙ Configurações</button>
         </div>
       </section>`;
-    // liga inputs
-    $$("[data-perfil]", el).forEach((inp) => {
-      const k = inp.dataset.perfil;
-      if (inp.type === "checkbox") { inp.checked = !!p[k]; inp.onchange = () => { p[k] = inp.checked; salvar(); renderPainel(); }; }
-      else { inp.value = p[k] || ""; inp.oninput = () => { p[k] = inp.value; salvar(); }; inp.onchange = () => { renderPainel(); renderClientes(); }; }
-    });
     $("#sel-alvo").onchange = (e) => { p.alvo = +e.target.value; salvar(); renderPainel(); };
     $$("[data-vai]", el).forEach((b) => b.onclick = () => { location.hash = b.dataset.vai; });
     if ($("#btn-adotar")) $("#btn-adotar").onclick = () => { p.alvo = rota.prox; salvar(); renderTudo(); };
     if ($("#btn-piloto")) $("#btn-piloto").onclick = abrirPiloto;
     $("#btn-assist").onclick = abrirAssistente;
     $("#btn-relexec").onclick = () => baixarDoc("relatorio-executivo-progestao", gerarRelatorioExec(), "Relatório Executivo — Pró-Gestão RPPS");
-    $("#inp-apikey").onchange = (e) => { localStorage.setItem("pg_apikey", e.target.value.trim()); toast("Chave salva neste navegador."); };
-    $("#btn-exp-diag").onclick = () => {
+    $("#btn-perfil").onclick = abrirPerfilDlg;
+    $("#btn-config2").onclick = abrirConfigDlg;
+    if ($("#btn-backup-agora")) $("#btn-backup-agora").onclick = exportarTudo;
+    $$("[data-cli]", el).forEach((tr) => tr.onclick = () => trocarCliente(tr.dataset.cli));
+    $$("[data-rem]", el).forEach((b) => b.onclick = (e) => { e.stopPropagation(); removerCliente(b.dataset.rem); });
+  }
+
+  // ── Perfil do RPPS e Configurações (dialogs nativos) ─────────────────────────
+  function htmlPerfilForm() {
+    return `<div class="form">
+      ${campo("enteNome", "Ente federativo")}
+      <div class="linha2">${campo("municipio", "Município")}${campo("uf", "UF")}</div>
+      ${campo("enteCnpj", "CNPJ do ente")}
+      ${campo("rppsNome", "Unidade Gestora (RPPS)")}
+      ${campo("rppsCnpj", "CNPJ da UG")}
+      <div class="linha2">${campo("respEnte", "Responsável do ente")}${campo("respEnteCargo", "Cargo")}</div>
+      <div class="linha2">${campo("respUG", "Responsável da UG")}${campo("respUGCargo", "Cargo")}</div>
+      ${campo("presConselhoDelib", "Presidente do Conselho Deliberativo")}
+      ${campo("site", "Site do RPPS (URL)")}
+      <div class="linha2">
+        <label>Nota ISP (Gestão e Transparência)
+          <select data-perfil="ispNota">
+            <option value="">—</option><option>A</option><option>B</option><option>C</option><option>D</option>
+          </select></label>
+        <label class="chkline"><input type="checkbox" data-perfil="usaTransicao"> Aplicar regra de transição (2.2.3.1)</label>
+      </div>
+      <label class="chkline"><input type="checkbox" data-perfil="dispensaComite"> Dispensado do Comitê de Investimentos (art. 280)</label>
+      <h3 class="perfil-sub">Ciclo da certificação</h3>
+      <div class="linha2">
+        <label>Data de adesão (Termo)<input type="date" data-perfil="dataAdesao"></label>
+        <label>Data da certificação<input type="date" data-perfil="dataCertificacao"></label>
+      </div>
+      <div class="linha2">
+        <label>Nível obtido
+          <select data-perfil="nivelObtido">
+            <option value="">— (não certificado)</option>
+            ${[1,2,3,4].map((L)=>`<option value="${L}">Nível ${romano[L]}</option>`).join("")}
+          </select></label>
+        ${campo("certificadora", "Entidade certificadora")}
+      </div>
+      <label>Carteira de investimentos (R$) — habilita o cálculo CMN 5.272 no Relatório Executivo
+        <input data-perfil="carteiraValor" type="text" placeholder="ex.: 150.000.000"></label>
+    </div>`;
+  }
+  function ligarPerfilForm(root) {
+    const p = store.perfil;
+    $$("[data-perfil]", root).forEach((inp) => {
+      const k = inp.dataset.perfil;
+      if (inp.type === "checkbox") { inp.checked = !!p[k]; inp.onchange = () => { p[k] = inp.checked; salvar(); }; }
+      else { inp.value = p[k] || ""; inp.oninput = () => { p[k] = inp.value; salvar(); }; }
+    });
+  }
+  function htmlFerramentas() {
+    const ass = lerLS("pg_assessoria", {}) || {};
+    return `<div class="ferr-grid">
+      <label>Chave da Claude API (para gerar minutas dentro do app)
+        <input type="password" id="inp-apikey" placeholder="sk-ant-…" value="${esc(localStorage.getItem("pg_apikey") || "")}">
+        <small>Fica salva só neste navegador. Alternativa sem chave no navegador: gerar o kit em lote com <code>gerador.py</code>.</small></label>
+      <div class="ferr-btns">
+        <button class="btn" id="btn-exp-diag">${ico("baixar")} Exportar diagnóstico (.json)</button>
+        <label class="btn import-lbl">${ico("importar")} Importar diagnóstico<input type="file" id="imp-diag" accept=".json" hidden></label>
+        <button class="btn" id="btn-exp-tudo">${ico("salvar")} Exportar tudo (backup)</button>
+        <label class="btn import-lbl">${ico("importar")} Importar tudo<input type="file" id="imp-tudo" accept=".json" hidden></label>
+        <small>O .json exportado alimenta o <code>gerador.py --diagnostico</code> e leva os dados a outra máquina. "Exportar tudo" salva todos os RPPS da carteira num único backup.</small>
+      </div>
+    </div>
+    <div class="ferr-ass">
+      <h3 class="perfil-sub">Marca da assessoria (white-label — sai nos documentos e no portal)</h3>
+      <label>Assessoria — nome
+        <input id="inp-ass-nome" value="${esc(ass.nome || "")}" placeholder="ex.: XYZ Consultoria Previdenciária"></label>
+      <label>Assessoria — contato
+        <input id="inp-ass-contato" value="${esc(ass.contato || "")}" placeholder="ex.: contato@xyz.com.br · (13) 99999-0000"></label>
+      <div class="linha2">
+        <label class="btn import-lbl">🖼 Logo da assessoria<input type="file" id="inp-ass-logo" accept="image/*" hidden></label>
+        <span class="sub" id="ass-logo-nome">${ass.logo ? "logo carregada ✓ (clique p/ trocar)" : "opcional — aparece na capa dos documentos"}</span>
+      </div>
+    </div>`;
+  }
+  function ligarFerramentas(root) {
+    $("#inp-apikey", root).onchange = (e) => { localStorage.setItem("pg_apikey", e.target.value.trim()); toast("Chave salva neste navegador."); };
+    $("#btn-exp-diag", root).onclick = () => {
       baixar("diagnostico-" + (store.perfil.rppsNome || "rpps").toLowerCase().replace(/\W+/g, "-") + ".json",
         JSON.stringify({ perfil: store.perfil, diag: store.diag, assessoria: lerLS("pg_assessoria", {}) }, null, 2), "application/json");
       localStorage.setItem("pg_ultimo_export", String(Date.now()));
-      renderPainel();
     };
-    if ($("#btn-exp-tudo")) $("#btn-exp-tudo").onclick = exportarTudo;
-    if ($("#imp-tudo")) $("#imp-tudo").onchange = (e) => importarTudo(e.target.files[0]);
-    if ($("#btn-backup-agora")) $("#btn-backup-agora").onclick = exportarTudo;
-    ["nome", "contato"].forEach((k) => {
-      const inp = $("#inp-ass-" + k); if (!inp) return;
-      inp.onchange = () => {
-        const a = lerLS("pg_assessoria", {}) || {};
-        a[k] = inp.value.trim();
-        localStorage.setItem("pg_assessoria", JSON.stringify(a));
-        toast("Dados da assessoria salvos.");
-      };
-    });
-    if ($("#inp-ass-logo")) $("#inp-ass-logo").onchange = (e) => {
-      const f = e.target.files[0]; if (!f) return;
-      if (f.size > 500 * 1024) return alert("Logo acima de 500 KB — use uma imagem menor (PNG/JPG).");
-      const fr = new FileReader();
-      fr.onload = () => {
-        const a = lerLS("pg_assessoria", {}) || {};
-        a.logo = fr.result; // dataURL
-        localStorage.setItem("pg_assessoria", JSON.stringify(a));
-        toast("Logo da assessoria salva."); renderPainel();
-      };
-      fr.readAsDataURL(f);
-    };
-    $$("[data-cli]", el).forEach((tr) => tr.onclick = () => trocarCliente(tr.dataset.cli));
-    $$("[data-rem]", el).forEach((b) => b.onclick = (e) => { e.stopPropagation(); removerCliente(b.dataset.rem); });
-    $("#imp-diag").onchange = (e) => {
+    $("#btn-exp-tudo", root).onclick = exportarTudo;
+    $("#imp-tudo", root).onchange = (e) => importarTudo(e.target.files[0]);
+    $("#imp-diag", root).onchange = (e) => {
       const f = e.target.files[0]; if (!f) return;
       const fr = new FileReader();
       fr.onload = () => {
@@ -473,7 +489,37 @@
       };
       fr.readAsText(f);
     };
+    ["nome", "contato"].forEach((k) => {
+      const inp = $("#inp-ass-" + k, root); if (!inp) return;
+      inp.onchange = () => {
+        const a = lerLS("pg_assessoria", {}) || {};
+        a[k] = inp.value.trim();
+        localStorage.setItem("pg_assessoria", JSON.stringify(a));
+        toast("Dados da assessoria salvos.");
+      };
+    });
+    $("#inp-ass-logo", root).onchange = (e) => {
+      const f = e.target.files[0]; if (!f) return;
+      if (f.size > 500 * 1024) return alert("Logo acima de 500 KB — use uma imagem menor (PNG/JPG).");
+      const fr = new FileReader();
+      fr.onload = () => {
+        const a = lerLS("pg_assessoria", {}) || {};
+        a.logo = fr.result; // dataURL
+        localStorage.setItem("pg_assessoria", JSON.stringify(a));
+        toast("Logo da assessoria salva.");
+        const n = $("#ass-logo-nome", root); if (n) n.textContent = "logo carregada ✓ (clique p/ trocar)";
+      };
+      fr.readAsDataURL(f);
+    };
   }
+  function abrirDlg(sel, html, ligar) {
+    const d = $(sel); if (!d || !d.showModal) return;
+    $(".dlg-body", d).innerHTML = html;
+    ligar(d);
+    d.showModal();
+  }
+  const abrirPerfilDlg = () => abrirDlg("#dlg-perfil", htmlPerfilForm(), ligarPerfilForm);
+  const abrirConfigDlg = () => abrirDlg("#dlg-config", htmlFerramentas(), ligarFerramentas);
 
   // ── Painel da Carteira (visão da assessoria: todos os RPPS de uma vez) ───────
   function htmlCarteira() {
@@ -2458,6 +2504,10 @@ h1{color:#0c1b30}.card{background:#fffdf8;border:1px solid #e2dccd;border-radius
     $("#drawer-back").onclick = fecharDrawer;
     document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("#drawer").hidden) fecharDrawer(); });
     $("#btn-ajuda").onclick = abrirAjuda;
+    if ($("#btn-config")) $("#btn-config").onclick = abrirConfigDlg;
+    // dialogs: fechar no ✕ e re-renderizar o Painel ao fechar (dados podem ter mudado)
+    $$("dialog .dlg-x").forEach((b) => b.onclick = () => b.closest("dialog").close());
+    $$("dialog.dlg").forEach((d) => d.addEventListener("close", () => { renderPainel(); renderClientes(); }));
     // reset (só o RPPS/cliente ativo)
     $("#btn-reset").onclick = () => {
       if (!confirm(`Limpar todos os dados de "${nomeCliente(ATIVO)}" neste navegador?`)) return;

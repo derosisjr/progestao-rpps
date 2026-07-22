@@ -14,7 +14,7 @@
 </head>
 <body>
   <!-- Sprite de ícones (outline, stroke=currentColor) — usados via ico(nome) no app.js -->
-  <svg hidden aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+  <svg style="display:none" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
     <symbol id="i-baixar" viewBox="0 0 24 24"><path d="M12 4v11m0 0 5-5m-5 5-5-5M5 20h14"/></symbol>
     <symbol id="i-doc" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6zM14 3v4h4M9 13h6M9 17h4"/></symbol>
     <symbol id="i-kit" viewBox="0 0 24 24"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9"/></symbol>
@@ -43,6 +43,7 @@
     </nav>
     <div class="acoes-top">
       <span id="cli-box" class="cli-box" title="RPPS/cliente ativo"></span>
+      <button id="btn-config" class="ic" title="Configurações (API, backup, marca da assessoria)">⚙</button>
       <button id="btn-ajuda" class="ic" title="Como certificar / roteiro e prazos">?</button>
       <button id="btn-tema" class="ic" title="Modo escuro/claro">◐</button>
       <button id="btn-reset" class="ic" title="Limpar dados do RPPS ativo">⟲</button>
@@ -56,6 +57,18 @@
     <section id="p-dossie" class="painel" hidden></section>
     <section id="p-agenda" class="painel" hidden></section>
   </main>
+
+  <!-- Dialogs nativos: perfil do RPPS e configurações (progressive disclosure) -->
+  <dialog id="dlg-perfil" class="dlg" aria-labelledby="dlg-perfil-tit">
+    <header class="dlg-head"><h3 id="dlg-perfil-tit">✎ Perfil do RPPS</h3>
+      <button class="ic dlg-x" title="Fechar (Esc)">✕</button></header>
+    <div class="dlg-body"></div>
+  </dialog>
+  <dialog id="dlg-config" class="dlg" aria-labelledby="dlg-config-tit">
+    <header class="dlg-head"><h3 id="dlg-config-tit">⚙ Configurações</h3>
+      <button class="ic dlg-x" title="Fechar (Esc)">✕</button></header>
+    <div class="dlg-body"></div>
+  </dialog>
 
   <!-- Drawer deslizante genérico (documento único, ajuda, proposta, portal…) -->
   <div id="drawer" class="drawer" hidden>
