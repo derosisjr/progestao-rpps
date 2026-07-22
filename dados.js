@@ -254,7 +254,7 @@ window.PROGESTAO = {
     },
     {
       id: "2.15", dim: "GC", nome: "Mandato, Representação e Recondução",
-      resumo: "Regras de escolha, mandato e recondução dos colegiados/diretoria.",
+      resumo: "Regras de escolha, mandato e recondução dos colegiados/diretoria. Depende de LEI do ente (prazo legislativo) — não conformidade típica em auditoria real; iniciar cedo.",
       niveis: {
         I: "Definir na legislação o processo de escolha da Diretoria Executiva, Conselho Deliberativo e Conselho Fiscal (mandato, recondução; preferencialmente 4 anos).",
         II: "Igual ao Nível I.",
@@ -325,16 +325,16 @@ window.PROGESTAO = {
   // Evidências típicas que o auditor espera em cada ação (espelha EVIDENCIAS
   // em rubrica.py) — alimentam a aba Dossiê e os documentos gerados.
   evidencias_auditoria: {
-    "1.1": ["Mapas/fluxogramas dos processos das áreas exigidas no nível", "Ato de aprovação com data e versão", "Servidores das áreas conhecem os processos (serão entrevistados)"],
+    "1.1": ["Mapas/fluxogramas dos processos das áreas exigidas no nível", "Ato de aprovação com data e versão", "Servidores das áreas conhecem os processos (serão entrevistados)", "Amostra de processos concluídos de cada tipo de benefício (concessão/revisão e pensão) separada para o auditor"],
     "1.2": ["Manuais/POPs aprovados e datados, com controle de versão", "Local de publicação interna acessível à equipe"],
     "1.3": ["Certificados profissionais válidos de dirigentes, conselheiros e Comitê", "Extrato previdenciário (Cadprev) com o critério regular"],
     "1.4": ["Relatórios de controle interno na periodicidade do nível", "Certificados de capacitação dos servidores", "Atas do Conselho Deliberativo recebendo os relatórios (III/IV)"],
-    "1.5": ["PSI publicada no site (URL)", "Normativo aprovado", "Evidências de backup/contingência (II+)", "Ato do Comitê de Segurança da Informação (IV)"],
+    "1.5": ["PSI publicada no site (URL)", "Normativo aprovado", "Evidências de backup/contingência (II+)", "Ato do Comitê de Segurança da Informação (IV)", "Termos de ciência da PSI assinados por servidores e prestadores"],
     "1.6": ["Recibos/relatórios do eSocial ou posição na Matriz de Risco do MPS", "Normativo e relatório do Censo Previdenciário", "Comprovantes da prova de vida anual"],
     "2.1": ["Relatórios de Governança publicados no site na periodicidade do nível", "Protocolo de ciência dos Conselhos Deliberativo e Fiscal"],
     "2.2": ["Plano de Ação/Planejamento Estratégico aprovado e publicado", "Atas de aprovação", "Registros de revisão anual (III/IV)"],
     "2.3": ["Relatório de Gestão Atuarial dos 3 últimos exercícios", "Estudo de aderência + ata de aprovação do Conselho (III)", "Plano de Trabalho Atuarial e comprovação de cumprimento (IV)"],
-    "2.4": ["Código publicado no site", "Comprovantes de divulgação (protocolo, e-mail, site)", "Certificados de capacitação (III)", "Atos e relatório da Comissão de Ética (IV)"],
+    "2.4": ["Código publicado no site", "Comprovantes de divulgação (protocolo, e-mail, site)", "Certificados de capacitação (III)", "Atos e relatório da Comissão de Ética (IV)", "Registros de divulgação ativa (QR code/cartaz nos locais de atendimento, e-mail com registro de ciência)"],
     "2.5": ["Laudos de exames admissionais", "Estrutura/contrato de perícia médica", "Registros das ações educativas", "Processos de revisão de aposentadoria por incapacidade", "LTCAT e PPP (III)"],
     "2.6": ["Política de Investimentos/DPIN publicada", "Relatórios mensais + pareceres do Comitê + aprovação do Conselho Fiscal", "Relatório anual consolidado", "Relatórios semestrais de diligências (II+)", "Estudo ALM (II/III)"],
     "2.7": ["Regimento interno aprovado pelo Conselho Deliberativo", "Atas das reuniões mensais", "Atos de designação dos membros com vínculo comprovado"],
@@ -347,7 +347,7 @@ window.PROGESTAO = {
     "2.14": ["Lei/normativo de composição do Conselho Deliberativo", "Atos de nomeação e certidões dos membros", "Atas das reuniões", "Plano de trabalho e relatório de contas (III+)", "Diplomas de todos (IV)"],
     "2.15": ["Lei local disciplinando escolha, mandato e recondução", "Comprovante da prestação de contas anual ao Conselho (III+)"],
     "2.16": ["Lei/organograma do quadro de pessoal da UG", "Atos de lotação/dedicação exclusiva", "Contrato de assessoria atuarial ou cargo de atuário (IV)"],
-    "3.1": ["Plano de capacitação aprovado", "Certificados e listas de presença dos treinamentos exigidos no nível"],
+    "3.1": ["Plano de capacitação aprovado", "Certificados e listas de presença dos treinamentos exigidos no nível", "Relatórios de participação em congressos e eventos técnicos do setor"],
     "3.2": ["Cartilhas/informativos distribuídos", "Convocação, lista de presença e ata da audiência pública anual", "Registros de seminários e ações preparatórias (III+)"],
   },
 
