@@ -313,6 +313,8 @@ def main():
     ap.add_argument("--acao", action="append", default=[], help="Gerar só esta(s) ação(ões), ex.: --acao 2.6")
     ap.add_argument("--assessoria", help='Identidade nos cabeçalhos, ex.: "Consultoria X — contato@x.br" (sobrepõe a do diagnóstico).')
     ap.add_argument("--sem-minutas", action="store_true", help="Só dossiê + plano (sem documentos de ação).")
+    ap.add_argument("--pastas", action="store_true",
+                    help="Uma subpasta por ação (formato da Pasta da Certificadora do app).")
     ap.add_argument("--ia", action="store_true", help="Gera/enriquece via Opus (custa tokens). Padrão: usa os templates estáticos de modelos/.")
     ap.add_argument("--dry-run", action="store_true", help="Lista o que seria gerado; não chama a API.")
     ap.add_argument("--teste-docx", action="store_true", help="Autoteste do conversor md→docx (sem API).")
@@ -375,15 +377,18 @@ def main():
     if not a.ia:
         faltam_tpl = []
         for n, (aid, nome, _ess, _niv, _atual) in enumerate(pend, 1):
+            # --pastas: uma subpasta por ação (espelha a Pasta da Certificadora do app)
+            destino = saida / f"{n:02d}-{aid}-{slug(nome)}" if a.pastas else saida
+            destino.mkdir(parents=True, exist_ok=True)
             modelo = carregar_modelo(aid)
             if modelo is None:
                 faltam_tpl.append(aid)
                 continue
             md = preencher_perfil(modelo, perfil)
-            base = f"{n:02d}-{aid}-{slug(ARTEFATOS[aid][1])}"
-            (saida / (base + ".md")).write_text(md, "utf-8")
-            md_para_docx(md, saida / (base + ".docx"), autor=autor)
-            print(f"  + {base}.docx (modelo)")
+            base = f"{n:02d}-{aid}-{slug(ARTEFATOS[aid][1])}" if not a.pastas else "documento-" + slug(ARTEFATOS[aid][1])
+            (destino / (base + ".md")).write_text(md, "utf-8")
+            md_para_docx(md, destino / (base + ".docx"), autor=autor)
+            print(f"  + {destino.name + '/' if a.pastas else ''}{base}.docx (modelo)")
             # Documentos complementares da ação (atas, atos, relatórios…)
             for j, doc_id in enumerate(DOCS_POR_ACAO.get(aid, []), 1):
                 mc = carregar_modelo(doc_id)
@@ -391,9 +396,10 @@ def main():
                     faltam_tpl.append(doc_id)
                     continue
                 mc = preencher_perfil(mc, perfil)
-                cbase = f"{n:02d}{chr(96 + j)}-{doc_id}-{slug(DOCS_COMP[doc_id][1])}"
-                (saida / (cbase + ".md")).write_text(mc, "utf-8")
-                md_para_docx(mc, saida / (cbase + ".docx"), autor=autor)
+                cbase = (f"{n:02d}{chr(96 + j)}-{doc_id}-{slug(DOCS_COMP[doc_id][1])}" if not a.pastas
+                         else f"{doc_id}-{slug(DOCS_COMP[doc_id][1])}")
+                (destino / (cbase + ".md")).write_text(mc, "utf-8")
+                md_para_docx(mc, destino / (cbase + ".docx"), autor=autor)
                 print(f"    + {cbase}.docx (complementar)")
         if faltam_tpl:
             print(f"  (ainda sem template: {', '.join(faltam_tpl)} — gere com --ia)")
