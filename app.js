@@ -823,6 +823,23 @@ ${rol}
 
 Produza um RELATÓRIO em Markdown com: (1) tabela do rol a-r → situação/URL/observação; (2) seção por documento aberto → resumo, ações do Pró-Gestão que evidencia, lacunas; (3) achados gerais e o que não foi possível acessar.`;
   }
+  // Núcleo reutilizável da auditoria do site (loop pause_turn) — usado pela aba
+  // Diagnóstico e pelo Piloto de Certificação. Grava `_site_rel` e retorna o md.
+  async function auditarSiteCore(url, setStatus) {
+    setStatus("auditando o site com IA… (pode levar alguns minutos)");
+    const tools = [{ type: "web_fetch_20260209", name: "web_fetch", max_uses: 15, max_content_tokens: 100000 }];
+    const msgs = [{ role: "user", content: promptSiteIA(url) }];
+    let rel = "", rodadas = 0;
+    for (;;) {
+      const res = await chamarClaude(null, (t) => setStatus("auditando… " + t.length + " caracteres do relatório"), { tools, messages: msgs, max_tokens: 16000 });
+      rel += res.texto;
+      if (res.stop_reason !== "pause_turn" || ++rodadas > 8) break;
+      msgs.push({ role: "assistant", content: res.blocos });
+      setStatus("continuando a navegação… (etapa " + (rodadas + 1) + ")");
+    }
+    store.diag["_site_rel"] = rel; salvar();
+    return rel;
+  }
   async function analisarSiteIA() {
     const chave = (localStorage.getItem("pg_apikey") || "").trim();
     if (!chave) {
@@ -836,18 +853,7 @@ Produza um RELATÓRIO em Markdown com: (1) tabela do rol a-r → situação/URL/
     const st = $("#analise-status");
     const setStatus = (t) => { if (st) st.textContent = t; };
     try {
-      setStatus("auditando o site com IA… (pode levar alguns minutos)");
-      const tools = [{ type: "web_fetch_20260209", name: "web_fetch", max_uses: 15, max_content_tokens: 100000 }];
-      const msgs = [{ role: "user", content: promptSiteIA(url) }];
-      let rel = "", rodadas = 0;
-      for (;;) {
-        const res = await chamarClaude(null, (t) => setStatus("auditando… " + t.length + " caracteres do relatório"), { tools, messages: msgs, max_tokens: 16000 });
-        rel += res.texto;
-        if (res.stop_reason !== "pause_turn" || ++rodadas > 8) break;
-        msgs.push({ role: "assistant", content: res.blocos });
-        setStatus("continuando a navegação… (etapa " + (rodadas + 1) + ")");
-      }
-      store.diag["_site_rel"] = rel; salvar();
+      await auditarSiteCore(url, setStatus);
       setStatus(""); renderDiagnostico();
       toast("Auditoria do site concluída — clique em Analisar para consolidar no diagnóstico.");
     } catch (e) {
@@ -911,6 +917,35 @@ Responda ESTRITAMENTE no schema JSON solicitado.`;
     },
   };
 
+  // Núcleo da análise documental — monta os blocos a partir de `analiseDocs`,
+  // chama a API e retorna o objeto do schema. Não altera estado: o chamador
+  // (aba Diagnóstico ou Piloto) aplica via aplicarAnalise e limpa os arquivos.
+  async function analisarCore(setStatus) {
+    setStatus("lendo arquivos…");
+    const blocos = [];
+    for (const f of analiseDocs.arquivos) {
+      if (MIME_DOC[f.ext]) blocos.push({ type: "document", title: f.nome, source: { type: "base64", media_type: MIME_DOC[f.ext], data: await lerComoBase64(f.file) } });
+      else if (MIME_IMG[f.ext]) blocos.push({ type: "image", source: { type: "base64", media_type: MIME_IMG[f.ext], data: await lerComoBase64(f.file) } });
+      else { const t = await lerComoTexto(f.file); blocos.push({ type: "text", text: `### DOCUMENTO: ${f.nome}\n${t.slice(0, 60000)}` }); }
+    }
+    let corpo = promptAnalise();
+    if (analiseDocs.catalogo) {
+      const c = analiseDocs.catalogo;
+      const resumo = { site: c.site, transparencia: c.transparencia, arquivos: c.arquivos, nao_encontrados: c.nao_encontrados };
+      corpo += `\n\n=== CATÁLOGO DA VARREDURA AUTOMÁTICA DO SITE (coletor.py — heurístico, refine com os documentos) ===\n${JSON.stringify(resumo).slice(0, 20000)}`;
+    }
+    if (store.diag["_site_rel"]) corpo += `\n\n=== AUDITORIA DO SITE (IA server-side) ===\n${store.diag["_site_rel"].slice(0, 30000)}`;
+    if ((analiseDocs.siteTxt || "").trim()) corpo += `\n\n=== TEXTO DO SITE DO RPPS (colado) ===\n${analiseDocs.siteTxt.slice(0, 40000)}`;
+    blocos.push({ type: "text", text: corpo });
+
+    setStatus(`analisando ${analiseDocs.arquivos.length} documento(s)… (1 a 3 min)`);
+    const res = await chamarClaude(blocos, null, {
+      max_tokens: 32000,
+      output_config: { format: { type: "json_schema", schema: SCHEMA_ANALISE } },
+    });
+    let obj; try { obj = JSON.parse(res.texto); } catch (e) { throw new Error("resposta não-JSON da API."); }
+    return obj;
+  }
   async function analisarDocumentos() {
     const chave = (localStorage.getItem("pg_apikey") || "").trim();
     if (!chave) {
@@ -921,29 +956,7 @@ Responda ESTRITAMENTE no schema JSON solicitado.`;
     const setStatus = (t) => { if (st) st.textContent = t; };
     ba.disabled = true;
     try {
-      setStatus("lendo arquivos…");
-      const blocos = [];
-      for (const f of analiseDocs.arquivos) {
-        if (MIME_DOC[f.ext]) blocos.push({ type: "document", title: f.nome, source: { type: "base64", media_type: MIME_DOC[f.ext], data: await lerComoBase64(f.file) } });
-        else if (MIME_IMG[f.ext]) blocos.push({ type: "image", source: { type: "base64", media_type: MIME_IMG[f.ext], data: await lerComoBase64(f.file) } });
-        else { const t = await lerComoTexto(f.file); blocos.push({ type: "text", text: `### DOCUMENTO: ${f.nome}\n${t.slice(0, 60000)}` }); }
-      }
-      let corpo = promptAnalise();
-      if (analiseDocs.catalogo) {
-        const c = analiseDocs.catalogo;
-        const resumo = { site: c.site, transparencia: c.transparencia, arquivos: c.arquivos, nao_encontrados: c.nao_encontrados };
-        corpo += `\n\n=== CATÁLOGO DA VARREDURA AUTOMÁTICA DO SITE (coletor.py — heurístico, refine com os documentos) ===\n${JSON.stringify(resumo).slice(0, 20000)}`;
-      }
-      if (store.diag["_site_rel"]) corpo += `\n\n=== AUDITORIA DO SITE (IA server-side) ===\n${store.diag["_site_rel"].slice(0, 30000)}`;
-      if ((analiseDocs.siteTxt || "").trim()) corpo += `\n\n=== TEXTO DO SITE DO RPPS (colado) ===\n${analiseDocs.siteTxt.slice(0, 40000)}`;
-      blocos.push({ type: "text", text: corpo });
-
-      setStatus(`analisando ${analiseDocs.arquivos.length} documento(s)… (1 a 3 min)`);
-      const res = await chamarClaude(blocos, null, {
-        max_tokens: 32000,
-        output_config: { format: { type: "json_schema", schema: SCHEMA_ANALISE } },
-      });
-      let obj; try { obj = JSON.parse(res.texto); } catch (e) { throw new Error("resposta não-JSON da API."); }
+      const obj = await analisarCore(setStatus);
       const n = aplicarAnalise(obj);
       analiseDocs.arquivos = []; // libera memória
       renderDiagnostico(); renderPainel();
@@ -1134,19 +1147,28 @@ Responda ESTRITAMENTE no schema JSON solicitado.`;
       }).join("")}
     </section>`;
   }
-  function ligarSugestoes(el) {
-    const depois = (msg) => { salvar(); renderDiagnostico(); renderPainel(); if (msg) toast(msg); };
-    $$("[data-sug-ac]", el).forEach((b) => b.onclick = () => { aceitarSugestao(b.dataset.sugAc); depois(); });
+  // aoMudar (opcional): callback(idsAceitos) usado pelo Piloto para re-renderizar
+  // o overlay em vez das abas; sem ele, o comportamento padrão é mantido.
+  function ligarSugestoes(el, aoMudar) {
+    const depois = (msg, ids) => {
+      salvar();
+      if (aoMudar) aoMudar(ids || []);
+      else { renderDiagnostico(); renderPainel(); }
+      if (msg) toast(msg);
+    };
+    $$("[data-sug-ac]", el).forEach((b) => b.onclick = () => { aceitarSugestao(b.dataset.sugAc); depois(null, [b.dataset.sugAc]); });
     $$("[data-sug-rej]", el).forEach((b) => b.onclick = () => { delete store.diag["_sug_" + b.dataset.sugRej]; depois(); });
-    if ($("#sug-ac-alta")) $("#sug-ac-alta").onclick = () => {
-      PG.acoes.forEach((a) => { const s = store.diag["_sug_" + a.id]; if (s && s.confianca === "alta") aceitarSugestao(a.id); });
-      depois("Sugestões de confiança alta aceitas.");
+    if ($("#sug-ac-alta", el)) $("#sug-ac-alta", el).onclick = () => {
+      const ids = [];
+      PG.acoes.forEach((a) => { const s = store.diag["_sug_" + a.id]; if (s && s.confianca === "alta") { aceitarSugestao(a.id); ids.push(a.id); } });
+      depois("Sugestões de confiança alta aceitas.", ids);
     };
-    if ($("#sug-ac-todas")) $("#sug-ac-todas").onclick = () => {
-      PG.acoes.forEach((a) => { if (store.diag["_sug_" + a.id]) aceitarSugestao(a.id); });
-      depois("Todas as sugestões aceitas — as de confiança baixa ficaram 🔶 verificar.");
+    if ($("#sug-ac-todas", el)) $("#sug-ac-todas", el).onclick = () => {
+      const ids = [];
+      PG.acoes.forEach((a) => { if (store.diag["_sug_" + a.id]) { aceitarSugestao(a.id); ids.push(a.id); } });
+      depois("Todas as sugestões aceitas — as de confiança baixa ficaram 🔶 verificar.", ids);
     };
-    if ($("#sug-rej-todas")) $("#sug-rej-todas").onclick = () => {
+    if ($("#sug-rej-todas", el)) $("#sug-rej-todas", el).onclick = () => {
       if (!confirm("Descartar todas as sugestões da IA sem aplicar?")) return;
       PG.acoes.forEach((a) => delete store.diag["_sug_" + a.id]);
       depois("Sugestões descartadas.");
@@ -1896,22 +1918,32 @@ Produza apenas o documento, sem comentários fora dele.`;
   }
 
   // ── Fase D: estimativa automática de prazos no Plano ──────────────────────────
-  function estimarPrazos() {
+  // Núcleo da estimativa — preenche apenas `_p_` vazios das pendências do alvo
+  // (opcionalmente restrito a idsFiltro). Sem confirm/toast/render: reutilizado
+  // pelo aceite de sugestões e pelo Piloto. Retorna o nº de prazos preenchidos.
+  function estimarPrazosCore(idsFiltro) {
     const L = store.perfil.alvo || 1;
     const lac = lacunasPara(L);
-    if (!lac.pendentes.length) { toast("Sem pendências para estimar."); return; }
-    if (!confirm("Preencher prazos vazios com uma estimativa (mais esforço = mais tarde)? Prazos já preenchidos serão mantidos.")) return;
+    if (!lac.pendentes.length) return 0;
     let base = new Date(); base.setHours(0, 0, 0, 0);
-    let acc = 0;
+    let acc = 0, n = 0;
     lac.pendentes.forEach((x) => {
       acc += (ESFORCO_TIPO[x.acao.artefato.tipo] || 2) * 3; // ~3 dias por ponto de esforço
       const k = "_p_" + x.acao.id;
-      if (!store.diag[k]) {
-        const d = new Date(base); d.setDate(d.getDate() + acc);
-        store.diag[k] = d.toISOString().slice(0, 10);
-      }
+      if (store.diag[k]) return;
+      if (idsFiltro && idsFiltro.indexOf(x.acao.id) < 0) return;
+      const d = new Date(base); d.setDate(d.getDate() + acc);
+      store.diag[k] = d.toISOString().slice(0, 10); n++;
     });
-    salvar(); renderPlano(); toast("Prazos estimados nas tarefas sem data.");
+    if (n) salvar();
+    return n;
+  }
+  function estimarPrazos() {
+    const lac = lacunasPara(store.perfil.alvo || 1);
+    if (!lac.pendentes.length) { toast("Sem pendências para estimar."); return; }
+    if (!confirm("Preencher prazos vazios com uma estimativa (mais esforço = mais tarde)? Prazos já preenchidos serão mantidos.")) return;
+    estimarPrazosCore(null);
+    renderPlano(); toast("Prazos estimados nas tarefas sem data.");
   }
 
   // ── Fase D: cofre de evidências (anexos reais em IndexedDB) ───────────────────
