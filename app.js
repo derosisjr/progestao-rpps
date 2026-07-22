@@ -309,7 +309,13 @@
     const passoDiag = respondidas === 0 ? 0 : (respondidas < PG.totalAcoes ? 1 : 2);
     const marco = proximoMarco(p);
     const ip = indiceProntidao();
-    el.innerHTML = htmlBackupAviso() + htmlCarteira() + `
+    el.innerHTML = htmlBackupAviso() + htmlCarteira() + (respondidas === 0 ? `
+      <section class="card pil-banner">
+        <h2>🚀 Piloto de Certificação</h2>
+        <p class="sub">Cliente novo? Cole o site + arraste os PDFs e prepare este RPPS em uma sessão:
+        diagnóstico, perfil, transparência com URLs, plano com prazos e kit de documentos — com o seu aceite em cada passo.</p>
+        <div class="cta"><button class="btn primario" id="btn-piloto">Iniciar Piloto ▸</button></div>
+      </section>` : "") + `
       <section class="fluxo card">
         <h2>Como certificar em 4 passos</h2>
         <div class="passos">
@@ -420,6 +426,7 @@
     $("#sel-alvo").onchange = (e) => { p.alvo = +e.target.value; salvar(); renderPainel(); };
     $$("[data-vai]", el).forEach((b) => b.onclick = () => { location.hash = b.dataset.vai; });
     if ($("#btn-adotar")) $("#btn-adotar").onclick = () => { p.alvo = rota.prox; salvar(); renderTudo(); };
+    if ($("#btn-piloto")) $("#btn-piloto").onclick = abrirPiloto;
     $("#btn-assist").onclick = abrirAssistente;
     $("#btn-relexec").onclick = () => baixarDoc("relatorio-executivo-progestao", gerarRelatorioExec(), "Relatório Executivo — Pró-Gestão RPPS");
     $("#inp-apikey").onchange = (e) => { localStorage.setItem("pg_apikey", e.target.value.trim()); toast("Chave salva neste navegador."); };
@@ -1072,6 +1079,7 @@ Responda ESTRITAMENTE no schema JSON solicitado.`;
         </div>
       </div>
       <div class="import-bar">
+        <button class="btn" id="btn-piloto2">🚀 Piloto de Certificação</button>
         <button class="btn" id="btn-assist2">🧭 Responder com o Assistente</button>
         <label class="btn import-lbl">📥 Importar análise (analise.json)
           <input type="file" id="imp-analise" accept="application/json,.json" hidden></label>
@@ -1107,6 +1115,7 @@ Responda ESTRITAMENTE no schema JSON solicitado.`;
     $("#filtro-st").onchange = (e) => { filtroDiag.st = e.target.value; aplicarFiltroDiag(); };
     aplicarFiltroDiag();
     $("#btn-assist2").onclick = abrirAssistente;
+    if ($("#btn-piloto2")) $("#btn-piloto2").onclick = abrirPiloto;
     $("#imp-analise").onchange = (e) => importarAnalise(e.target.files[0]);
     if ($("#limpa-ia")) $("#limpa-ia").onclick = () => {
       PG.acoes.forEach((a) => { delete store.diag["_j_" + a.id]; delete store.diag["_sug_" + a.id]; });
@@ -2172,6 +2181,153 @@ h1{color:#0c1b30}.card{background:#fffdf8;border:1px solid #e2dccd;border-radius
 </body></html>`;
     baixar(`portal-${(p.rppsNome || "rpps").toLowerCase().replace(/\W+/g, "-")}.html`, html, "text/html");
     toast("Portal do cliente gerado — envie o HTML ao RPPS.");
+  }
+
+  // ── Piloto de Certificação: fluxo único guiado (site + PDFs → RPPS pronto) ───
+  // Encadeia auditoria do site → análise → revisão (_sug_) → prazos → resumo.
+  // Princípio mantido: a IA só SUGERE; nada entra no diagnóstico sem aceite.
+  let pil = null;
+  const PIL_ETAPAS = ["Entrada", "Site", "Análise", "Revisão", "Resumo"];
+  function temSugPendentes() {
+    return !!store.diag["_sug_perfil"] || PG.acoes.some((a) => store.diag["_sug_" + a.id]);
+  }
+  function abrirPiloto() {
+    pil = { etapa: temSugPendentes() ? 4 : 1, url: analiseDocs.siteUrl || store.perfil.site || "",
+      rodando: false, erro: "", semIA: !(localStorage.getItem("pg_apikey") || "").trim(), prazosNovos: 0 };
+    if (!$("#piloto")) document.body.insertAdjacentHTML("beforeend", '<div class="wiz-overlay" id="piloto"></div>');
+    renderPiloto();
+    if (pil.etapa === 4) toast("Há sugestões pendentes de revisão — retomando o Piloto na revisão.");
+  }
+  function fecharPiloto() {
+    const o = $("#piloto"); if (o) o.remove();
+    pil = null;
+    renderTudo(); renderClientes();
+  }
+  function pilStatus(t) { const s = $("#pil-status"); if (s) s.textContent = t; }
+  async function pilRodarSite() {
+    pil.etapa = 2; pil.erro = "";
+    if (pil.semIA || !pil.url) return pilRodarAnalise();
+    pil.rodando = true; renderPiloto();
+    try {
+      await auditarSiteCore(pil.url, pilStatus);
+      if (!pil) return; // overlay fechado no meio
+      pil.rodando = false;
+      pilRodarAnalise();
+    } catch (e) {
+      if (!pil) return;
+      pil.rodando = false;
+      pil.erro = "Falha na auditoria do site: " + (e && e.message ? e.message : e);
+      renderPiloto();
+    }
+  }
+  async function pilRodarAnalise() {
+    pil.etapa = 3; pil.erro = "";
+    const temMaterial = analiseDocs.arquivos.length || analiseDocs.catalogo || (analiseDocs.siteTxt || "").trim() || store.diag["_site_rel"];
+    if (pil.semIA || !temMaterial) { pil.etapa = 4; return renderPiloto(); }
+    pil.rodando = true; renderPiloto();
+    try {
+      const obj = await analisarCore(pilStatus);
+      if (!pil) return;
+      aplicarAnalise(obj);
+      analiseDocs.arquivos = []; // libera memória
+      pil.rodando = false; pil.etapa = 4;
+      renderPiloto();
+      renderDiagnostico(); renderPainel();
+    } catch (e) {
+      if (!pil) return;
+      pil.rodando = false;
+      pil.erro = "Falha na análise: " + (e && e.message ? e.message : e);
+      renderPiloto();
+    }
+  }
+  function renderPiloto() {
+    const o = $("#piloto"); if (!pil || !o) return;
+    const chave = !pil.semIA;
+    const arqs = analiseDocs.arquivos;
+    const temMaterial = arqs.length || analiseDocs.catalogo || (analiseDocs.siteTxt || "").trim() || store.diag["_site_rel"];
+    let corpo = "";
+    if (pil.etapa === 1) {
+      corpo = `<p class="sub">Cole o site do RPPS e arraste os PDFs institucionais (leis, portarias, políticas, atas, relatórios).
+        O Piloto lê tudo e devolve: diagnóstico e perfil como <b>sugestões</b> (nada entra sem o seu aceite),
+        transparência com URLs de evidência, plano com prazos e o kit de documentos.</p>
+        <label>Site do RPPS<input type="url" id="pil-url" value="${esc(pil.url)}" placeholder="https://iprev.municipio.uf.gov.br"></label>
+        <p><label class="btn import-lbl">📎 Adicionar documentos<input type="file" id="pil-docs" accept=".pdf,.png,.jpg,.jpeg,.txt,.md,.json" multiple hidden></label>
+          <span class="sub">${arqs.length ? `${arqs.length} arquivo(s): ` + arqs.map((f) => esc(f.nome)).join(", ") : "nenhum arquivo ainda"}${analiseDocs.catalogo ? " · 📋 catálogo do site carregado" : ""}${store.diag["_site_rel"] ? " · ✅ auditoria de site anterior disponível" : ""}</span></p>
+        ${chave ? "" : `<div class="pil-aviso">🔑 Sem chave de API neste navegador — o Piloto segue pelo <b>caminho gratuito</b>:
+          baixe o atalho de varredura, dê dois cliques nele e arraste aqui o <code>catalogo-site.json</code> + os PDFs de <code>docs-site/</code>;
+          depois responda o diagnóstico com o 🧭 Assistente.
+          <div class="cta"><button class="btn mini" id="pil-bat">▶ Baixar atalho de varredura (.bat)</button></div></div>`}
+        <div class="cta">
+          <button class="btn primario" id="pil-iniciar" ${(temMaterial || (chave && pil.url)) ? "" : "disabled"}>Iniciar ▸</button>
+        </div>`;
+    } else if (pil.etapa === 2 || pil.etapa === 3) {
+      const nomeEtapa = pil.etapa === 2 ? "Auditoria do site" : "Análise dos documentos";
+      corpo = `<p><b>${nomeEtapa}</b></p>
+        ${pil.erro ? `<div class="pil-aviso">⚠ ${esc(pil.erro)}<br><small>Alternativa gratuita: coletor.py / analisador.py fora do navegador.</small></div>` : ""}
+        <p class="pil-status" id="pil-status">${pil.rodando ? "processando…" : ""}</p>
+        <div class="cta">
+          ${pil.erro ? `<button class="btn primario" id="pil-retry">↻ Tentar de novo</button>` : ""}
+          ${pil.rodando ? "" : `<button class="btn" id="pil-pular">Pular esta etapa ▸</button>`}
+        </div>`;
+    } else if (pil.etapa === 4) {
+      const sugsHtml = htmlSugestoes();
+      corpo = sugsHtml
+        ? `<p class="sub">Revise o que a IA encontrou — nada foi gravado ainda. Ao concluir, os prazos das pendências são estimados automaticamente (lei do ente primeiro).</p>
+           <div id="pil-sugs">${sugsHtml}</div>
+           <div class="cta"><button class="btn primario" id="pil-concluir">Concluir revisão ▸</button></div>`
+        : `<p class="sub">Nenhuma sugestão pendente de revisão.${pil.semIA ? " No caminho gratuito, responda o diagnóstico com o 🧭 Assistente (perguntas simples de sim/não)." : ""}</p>
+           <div class="cta">${pil.semIA ? `<button class="btn" id="pil-assist">🧭 Abrir Assistente</button>` : ""}
+           <button class="btn primario" id="pil-concluir">Continuar ▸</button></div>`;
+    } else {
+      const nc = nivelCertificavel();
+      const rota = rotaRecomendada();
+      const L = store.perfil.alvo || 1;
+      const lac = lacunasPara(L);
+      const ip = indiceProntidao();
+      const transpOk = PG.transparencia.filter((t) => store.diag["_tr_" + t.k]).length;
+      const transpUrl = PG.transparencia.filter((t) => store.diag["_trurl_" + t.k]).length;
+      const prazos = lac.pendentes.map((x) => store.diag["_p_" + x.acao.id]).filter(Boolean).sort();
+      const horizonte = prazos.length ? new Date(prazos[prazos.length - 1] + "T00:00:00").toLocaleDateString("pt-BR") : null;
+      corpo = `<div class="pil-resumo">
+          <p><b>Nível certificável hoje:</b> <span class="gauge-mini n${nc}">${nc ? "Nível " + romano[nc] : "Não certificável"}</span>
+            ${rota.prox ? ` · próximo passo: <b>Nível ${romano[rota.prox]}</b> — ${rota.pend} pendência(s)${rota.ess ? ` (${rota.ess} essencial/is)` : ""}` : " · 🏆 Nível IV pleno"}</p>
+          <p><b>Plano de trabalho:</b> ${lac.pendentes.length} tarefa(s) para o Nível ${romano[L]}${horizonte ? ` · horizonte estimado: <b>${horizonte}</b>` : ""}${pil.prazosNovos ? ` · ${pil.prazosNovos} prazo(s) estimado(s) agora` : ""}</p>
+          <p><b>Transparência (2.8):</b> ${transpOk}/${PG.transparencia.length} itens no site · ${transpUrl} com URL de evidência</p>
+          <p><b>Prontidão para auditoria:</b> ${ip.pct}% (${ip.prontas}/${ip.total} evidências prontas)</p>
+        </div>
+        <div class="cta">
+          <button class="btn primario" id="pil-kit">📦 Kit dos documentos faltantes (Word)</button>
+          <button class="btn" id="pil-preaud">⬇ Pré-Auditoria (Word)</button>
+          <button class="btn" id="pil-relexec">📄 Relatório Executivo (Word)</button>
+          <button class="btn" id="pil-fim">Concluir ✓</button>
+        </div>
+        <p class="sub">Continue nas abas: <b>Diagnóstico</b> (ajustes finos), <b>Plano</b> (responsáveis), <b>Dossiê</b> (evidências e anexos).</p>`;
+    }
+    const passos = PIL_ETAPAS.map((n, i) => `<span class="pil-passo ${i + 1 === pil.etapa ? "sel" : (i + 1 < pil.etapa ? "feito" : "")}">${i + 1}. ${n}</span>`).join("");
+    o.innerHTML = `<div class="wiz piloto-box">
+      <header><span>🚀 Piloto de Certificação — ${esc(store.perfil.rppsNome || nomeCliente(ATIVO))}</span>
+        <button class="ic" id="pil-fechar" title="Salvar e sair">✕</button></header>
+      <div class="wiz-corpo"><div class="pil-passos">${passos}</div>${corpo}</div></div>`;
+    $("#pil-fechar").onclick = fecharPiloto;
+    if ($("#pil-url")) $("#pil-url").onchange = (e) => {
+      pil.url = e.target.value.trim(); analiseDocs.siteUrl = pil.url;
+      const su = $("#site-url"); if (su) su.value = pil.url;
+    };
+    if ($("#pil-docs")) $("#pil-docs").onchange = (e) => { adicionarArquivos(e.target.files); renderPiloto(); };
+    if ($("#pil-bat")) $("#pil-bat").onclick = () => { const su = $("#site-url"); if (su) su.value = pil.url; analiseDocs.siteUrl = pil.url; baixarBatColetor(); };
+    if ($("#pil-iniciar")) $("#pil-iniciar").onclick = pilRodarSite;
+    if ($("#pil-retry")) $("#pil-retry").onclick = () => (pil.etapa === 2 ? pilRodarSite() : pilRodarAnalise());
+    if ($("#pil-pular")) $("#pil-pular").onclick = () => (pil.etapa === 2 ? pilRodarAnalise() : (pil.etapa = 4, renderPiloto()));
+    if ($("#pil-sugs")) ligarSugestoes($("#pil-sugs"), () => { renderPiloto(); renderDiagnostico(); renderPainel(); renderClientes(); });
+    if ($("#pil-concluir")) $("#pil-concluir").onclick = () => {
+      pil.prazosNovos += estimarPrazosCore(null); // tarefas restantes ganham prazo
+      pil.etapa = 5; renderPiloto(); renderPlano();
+    };
+    if ($("#pil-assist")) $("#pil-assist").onclick = () => { fecharPiloto(); abrirAssistente(); };
+    if ($("#pil-kit")) $("#pil-kit").onclick = () => baixarDoc("kit-certificacao-progestao", gerarKitMd(), "Kit de Certificação — Pró-Gestão RPPS");
+    if ($("#pil-preaud")) $("#pil-preaud").onclick = () => baixarDoc("relatorio-pre-auditoria-progestao", gerarPreAuditoriaMd(), "Relatório de Pré-Auditoria — Pró-Gestão RPPS");
+    if ($("#pil-relexec")) $("#pil-relexec").onclick = () => baixarDoc("relatorio-executivo-progestao", gerarRelatorioExec(), "Relatório Executivo — Pró-Gestão RPPS");
+    if ($("#pil-fim")) $("#pil-fim").onclick = fecharPiloto;
   }
 
   // ── Boot ──────────────────────────────────────────────────────────────────────

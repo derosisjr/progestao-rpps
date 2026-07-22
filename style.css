@@ -208,6 +208,17 @@ html[data-tema="escuro"] .ia-badge { background: #17284a; color: #93b4ff; }
 .wiz-botoes { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0; }
 .wiz progress { width: 100%; height: 8px; accent-color: var(--gold); }
 
+/* Piloto de Certificação (reusa o overlay do Assistente) */
+.piloto-box { width: min(880px, 100%); }
+.pil-passos { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
+.pil-passo { font-size: .72rem; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 3px 10px; }
+.pil-passo.sel { color: var(--ink); border-color: var(--gold); background: var(--paper); font-weight: 700; }
+.pil-passo.feito { color: var(--ok); border-color: var(--ok); }
+.pil-aviso { background: var(--paper); border-left: 3px solid var(--gold); border-radius: 8px; padding: 10px 12px; margin: 10px 0; font-size: .88rem; }
+.pil-status { color: var(--muted); font-size: .88rem; min-height: 1.2em; }
+.pil-resumo p { margin: 6px 0; }
+.pil-banner { border-color: var(--gold); }
+
 /* Dossiê */
 .dossie-tbl td { font-size: .82rem; }
 .dossie-tbl .evid { margin: 0; padding-left: 16px; }
