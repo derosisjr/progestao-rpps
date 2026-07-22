@@ -98,8 +98,8 @@
     const box = $("#cli-box"); if (!box) return;
     box.innerHTML = `<select id="cli-sel" title="RPPS/cliente ativo">${CLIENTES.map((c) =>
       `<option value="${c}" ${c === ATIVO ? "selected" : ""}>${esc(nomeCliente(c))}</option>`).join("")}</select>
-      <button class="ic" id="cli-novo" title="Adicionar RPPS/cliente">＋</button>
-      ${CLIENTES.length > 1 ? `<button class="ic" id="cli-rem" title="Remover o RPPS ativo">🗑</button>` : ""}`;
+      <button class="ic" id="cli-novo" title="Adicionar RPPS/cliente" aria-label="Adicionar RPPS/cliente">＋</button>
+      ${CLIENTES.length > 1 ? `<button class="ic" id="cli-rem" title="Remover o RPPS ativo" aria-label="Remover o RPPS ativo">🗑</button>` : ""}`;
     $("#cli-sel").onchange = (e) => trocarCliente(e.target.value);
     $("#cli-novo").onclick = novoCliente;
     if ($("#cli-rem")) $("#cli-rem").onclick = () => removerCliente(ATIVO);
@@ -598,7 +598,7 @@
         <td>${pend.length ? `${concl}/${pend.length} tarefas` : '<span class="tag ok">sem pendências</span>'}</td>
         <td>${marco ? `<span class="marco-mini urg-${marco.urgencia}">${marco.data}</span><br><small>${esc(marco.tipo)}</small>` : "<small>informe as datas no perfil</small>"}</td>
         <td><small>${ts === null ? "—" : (ts === 0 ? "hoje" : "há " + ts + " d")}</small></td>
-        <td>${CLIENTES.length > 1 ? `<button class="ic mini-x" data-rem="${id}" title="Remover este RPPS">✕</button>` : ""}</td></tr>`;
+        <td>${CLIENTES.length > 1 ? `<button class="ic mini-x" data-rem="${id}" title="Remover este RPPS" aria-label="Remover este RPPS">✕</button>` : ""}</td></tr>`;
     }).join("");
     const media = (somaNc / CLIENTES.length);
     return `<section class="card carteira">
@@ -755,7 +755,7 @@
     const reqTxt = uni ? a.niveis.I : a.niveis[NIVEIS[wiz.L - 1]];
     $("#wiz").innerHTML = `<div class="wiz">
       <header><span>🧭 Assistente de diagnóstico · ação ${wiz.i + 1} de ${PG.acoes.length}</span>
-        <button class="ic" id="wiz-fechar" title="Salvar e sair">✕</button></header>
+        <button class="ic" id="wiz-fechar" title="Salvar e sair" aria-label="Salvar e sair">✕</button></header>
       <div class="wiz-corpo">
         <div class="wiz-tit"><b>${a.id}</b> ${a.nome} ${PG.essenciais.includes(a.id) ? '<span title="Ação essencial">⭐</span>' : ""}</div>
         <p class="sub">${a.resumo}</p>
@@ -1909,8 +1909,8 @@ Produza apenas o documento, sem comentários fora dele.`;
                 const st = disp ? "na" : (store.diag[`_ev_${a.id}_${i}`] || "");
                 const anexo = temAnexo(a.id, i);
                 return `<li class="ev-${st || "pend"}"><button class="ev-btn" data-ev="${a.id}|${i}" ${disp ? "disabled" : ""}
-                  title="Clique para alternar: pendente → pronta → não se aplica">${st === "ok" ? "✔" : st === "na" ? "N.A." : "○"}</button>` +
-                  `<button class="ev-clip ${anexo ? "tem" : ""}" data-clip="${a.id}|${i}" ${disp ? "disabled" : ""} title="${anexo ? "Ver/remover anexo" : "Anexar arquivo da evidência"}">📎</button>` +
+                  title="Clique para alternar: pendente → pronta → não se aplica" aria-label="Evidência ${st === "ok" ? "pronta" : st === "na" ? "não se aplica" : "pendente"} — alternar estado">${st === "ok" ? "✔" : st === "na" ? "N.A." : "○"}</button>` +
+                  `<button class="ev-clip ${anexo ? "tem" : ""}" data-clip="${a.id}|${i}" ${disp ? "disabled" : ""} title="${anexo ? "Ver/remover anexo" : "Anexar arquivo da evidência"}" aria-label="${anexo ? "Ver ou remover anexo" : "Anexar arquivo da evidência"}">📎</button>` +
                   `<span>${e}</span></li>`;
               }).join("")}</ul></td></tr>${linha28}`;
           }).join("") + `</tbody></table>`;
@@ -2341,33 +2341,58 @@ Produza apenas o documento, sem comentários fora dele.`;
   }
 
   // ── Fase E: portal do cliente (HTML autocontido, read-only) ───────────────────
+  // Herda a linguagem visual do app (tokens, gauge, anel) — é a peça que o RPPS
+  // vê; cartão de visitas da assessoria.
   function exportarPortalCliente() {
     const p = store.perfil;
     const nc = nivelCertificavel();
     const L = p.alvo || 1;
     const lac = lacunasPara(L);
     const ip = indiceProntidao();
+    const transpOk = PG.transparencia.filter((t) => store.diag["_tr_" + t.k]).length;
     const ass = lerLS("pg_assessoria", {}) || {};
-    const linhasPend = lac.pendentes.map((x) => `<tr><td>${x.acao.id}</td><td>${esc(x.acao.nome)}</td><td>${PG.dimensoes[x.acao.dim]}</td><td>${esc(store.diag["_s_" + x.acao.id] || "A iniciar")}</td></tr>`).join("");
+    const sitCor = { "Concluído": "ok", "Em andamento": "and" };
+    const linhasPend = lac.pendentes.map((x) => {
+      const s = store.diag["_s_" + x.acao.id] || "A iniciar";
+      return `<tr><td><b>${x.acao.id}</b></td><td>${esc(x.acao.nome)}</td><td>${PG.dimensoes[x.acao.dim]}</td><td><span class="sit sit-${sitCor[s] || "ini"}">${esc(s)}</span></td></tr>`;
+    }).join("");
     const html = `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Acompanhamento Pró-Gestão — ${esc(p.rppsNome || "RPPS")}</title>
-<style>body{font-family:system-ui,Segoe UI,Arial,sans-serif;max-width:900px;margin:24px auto;padding:0 16px;color:#0c1626;background:#f4f1e9}
-h1{color:#0c1b30}.card{background:#fffdf8;border:1px solid #e2dccd;border-radius:12px;padding:16px 20px;margin:14px 0}
-.big{font-size:2rem;font-weight:800;color:#0c1b30}table{border-collapse:collapse;width:100%}td,th{border:1px solid #e2dccd;padding:6px 8px;text-align:left;font-size:.92rem}
-.bar{height:12px;background:#ebe6da;border-radius:6px;overflow:hidden}.bar>i{display:block;height:100%;background:#c9a84c}small{color:#5d6675}</style></head>
+<style>
+:root{--navy:#0c1b30;--gold:#c9a84c;--paper:#f4f1e9;--paper-2:#ebe6da;--card:#fffdf8;--ink:#0c1626;--muted:#5d6675;--line:#e2dccd;--ok:#1c7a4a}
+body{font-family:system-ui,"Segoe UI",Arial,sans-serif;max-width:940px;margin:0 auto;padding:0 16px 40px;color:var(--ink);background:var(--paper)}
+h1,h2,h3{font-family:Cambria,Georgia,serif}
+.topo{background:var(--navy);color:#fff;margin:0 -16px;padding:22px 24px;border-bottom:3px solid var(--gold)}
+.topo h1{margin:0;font-size:1.4rem}.topo small{color:#b9c2d0}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 20px;margin:14px 0;box-shadow:0 1px 2px rgb(6 14 26/.05),0 2px 8px rgb(6 14 26/.05)}
+.kpis{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:14px 0}
+@media(max-width:640px){.kpis{grid-template-columns:1fr}}
+.kpi{display:flex;align-items:center;gap:12px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px}
+.kpi b{display:block;font-size:.86rem}.kpi small{color:var(--muted);font-size:.76rem}
+.kpi-gauge{width:86px}.kpi-anel{width:58px;color:var(--gold)}
+.kpi-gauge-txt{font-size:32px;font-weight:800;fill:var(--ink);font-family:Cambria,Georgia,serif}
+.kpi-anel-txt{font-size:15px;font-weight:700;fill:var(--ink)}
+.n1{color:#1e40af}.n2{color:#0f766e}.n3{color:#92600a}.n4{color:#6b21a8}.n0{color:var(--muted)}
+table{border-collapse:collapse;width:100%}td,th{border:1px solid var(--line);padding:7px 9px;text-align:left;font-size:.9rem}th{background:var(--paper-2)}
+.sit{border-radius:999px;padding:2px 10px;font-size:.78rem;font-weight:600;background:var(--paper-2);color:var(--muted)}
+.sit-and{background:#fef3d6;color:#92600a}.sit-ok{background:#e0f7ee;color:var(--ok)}
+small{color:var(--muted)}
+</style></head>
 <body>
-<h1>Acompanhamento da Certificação Pró-Gestão RPPS</h1>
-<div class="card"><b>${esc(p.rppsNome || "[RPPS]")}</b> — ${esc(p.enteNome || "")} · ${esc(p.municipio || "")}/${esc(p.uf || "")}<br>
-<small>Gerado em ${new Date().toLocaleDateString("pt-BR")}${ass.nome ? " por " + esc(ass.nome) : ""} · Base: Manual v${PG.versao}</small></div>
-<div class="card"><div class="big">${nc ? "Nível " + romano[nc] : "Não certificável"}</div>
-<small>Nível-alvo: ${romano[L]} — faltam ${lac.pendentes.length} ação(ões).</small></div>
-<div class="card"><b>Prontidão para auditoria: ${ip.pct}%</b><div class="bar"><i style="width:${ip.pct}%"></i></div>
-<small>${ip.prontas} de ${ip.total} evidências prontas.</small></div>
-<div class="card"><h3>Ações pendentes</h3><table><tr><th>Ação</th><th>Nome</th><th>Dimensão</th><th>Situação</th></tr>${linhasPend || '<tr><td colspan="4">Nenhuma pendência 🎉</td></tr>'}</table></div>
-<p><small>Documento de acompanhamento somente leitura — não editável. Diagnóstico autodeclarado, sujeito à validação da entidade certificadora.</small></p>
+<div class="topo"><h1>Acompanhamento da Certificação Pró-Gestão RPPS</h1>
+<small>${esc(p.rppsNome || "[RPPS]")} — ${esc(p.enteNome || "")} · ${esc(p.municipio || "")}/${esc(p.uf || "")}
+· gerado em ${new Date().toLocaleDateString("pt-BR")}${ass.nome ? " por " + esc(ass.nome) : ""}${ass.contato ? " · " + esc(ass.contato) : ""}</small></div>
+<div class="kpis">
+  <div class="kpi n${nc}">${svgGauge(nc)}<div><b>Nível certificável hoje</b><small>${nc ? "Nível " + romano[nc] : "ainda não certificável"} · alvo: Nível ${romano[L]}</small></div></div>
+  <div class="kpi">${svgAnel(ip.pct)}<div><b>Prontidão p/ auditoria</b><small>${ip.prontas} de ${ip.total} evidências prontas</small></div></div>
+  <div class="kpi"><div style="font-family:Cambria,Georgia,serif;font-size:1.9rem;font-weight:800">${transpOk}<small style="font-size:.95rem">/${PG.transparencia.length}</small></div><div><b>Transparência</b><small>itens do rol no site</small></div></div>
+</div>
+<div class="card"><h3>Ações pendentes para o Nível ${romano[L]} (${lac.pendentes.length})</h3>
+<table><tr><th>Ação</th><th>Nome</th><th>Dimensão</th><th>Situação</th></tr>${linhasPend || '<tr><td colspan="4">Nenhuma pendência 🎉 — o RPPS reúne as condições do nível-alvo.</td></tr>'}</table></div>
+<p><small>Documento de acompanhamento somente leitura. Diagnóstico autodeclarado — sujeito à validação da entidade certificadora. Base: Manual do Pró-Gestão RPPS v${PG.versao}.</small></p>
 </body></html>`;
     baixar(`portal-${(p.rppsNome || "rpps").toLowerCase().replace(/\W+/g, "-")}.html`, html, "text/html");
-    toast("Portal do cliente gerado — envie o HTML ao RPPS.");
+    toast("Portal do cliente gerado — envie o HTML ao RPPS.", "ok");
   }
 
   // ── Pasta da Certificadora: .zip com uma pasta por ação (documento + docs
@@ -2598,7 +2623,7 @@ h1{color:#0c1b30}.card{background:#fffdf8;border:1px solid #e2dccd;border-radius
     const passos = PIL_ETAPAS.map((n, i) => `<span class="pil-passo ${i + 1 === pil.etapa ? "sel" : (i + 1 < pil.etapa ? "feito" : "")}">${i + 1}. ${n}</span>`).join("");
     o.innerHTML = `<div class="wiz piloto-box">
       <header><span>🚀 Piloto de Certificação — ${esc(store.perfil.rppsNome || nomeCliente(ATIVO))}</span>
-        <button class="ic" id="pil-fechar" title="Salvar e sair">✕</button></header>
+        <button class="ic" id="pil-fechar" title="Salvar e sair" aria-label="Salvar e sair">✕</button></header>
       <div class="wiz-corpo"><div class="pil-passos">${passos}</div>${corpo}</div></div>`;
     $("#pil-fechar").onclick = fecharPiloto;
     if ($("#pil-url")) $("#pil-url").onchange = (e) => {

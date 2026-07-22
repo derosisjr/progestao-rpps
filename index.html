@@ -43,10 +43,10 @@
     </nav>
     <div class="acoes-top">
       <span id="cli-box" class="cli-box" title="RPPS/cliente ativo"></span>
-      <button id="btn-config" class="ic" title="Configurações (API, backup, marca da assessoria)">⚙</button>
-      <button id="btn-ajuda" class="ic" title="Como certificar / roteiro e prazos">?</button>
-      <button id="btn-tema" class="ic" title="Modo escuro/claro">◐</button>
-      <button id="btn-reset" class="ic" title="Limpar dados do RPPS ativo">⟲</button>
+      <button id="btn-config" class="ic" title="Configurações (API, backup, marca da assessoria)" aria-label="Configurações">⚙</button>
+      <button id="btn-ajuda" class="ic" title="Como certificar / roteiro e prazos" aria-label="Ajuda — roteiro e prazos">?</button>
+      <button id="btn-tema" class="ic" title="Modo escuro/claro" aria-label="Alternar tema claro/escuro">◐</button>
+      <button id="btn-reset" class="ic" title="Limpar dados do RPPS ativo" aria-label="Limpar dados do RPPS ativo">⟲</button>
     </div>
   </header>
 
@@ -61,12 +61,12 @@
   <!-- Dialogs nativos: perfil do RPPS e configurações (progressive disclosure) -->
   <dialog id="dlg-perfil" class="dlg" aria-labelledby="dlg-perfil-tit">
     <header class="dlg-head"><h3 id="dlg-perfil-tit">✎ Perfil do RPPS</h3>
-      <button class="ic dlg-x" title="Fechar (Esc)">✕</button></header>
+      <button class="ic dlg-x" title="Fechar (Esc)" aria-label="Fechar">✕</button></header>
     <div class="dlg-body"></div>
   </dialog>
   <dialog id="dlg-config" class="dlg" aria-labelledby="dlg-config-tit">
     <header class="dlg-head"><h3 id="dlg-config-tit">⚙ Configurações</h3>
-      <button class="ic dlg-x" title="Fechar (Esc)">✕</button></header>
+      <button class="ic dlg-x" title="Fechar (Esc)" aria-label="Fechar">✕</button></header>
     <div class="dlg-body"></div>
   </dialog>
 

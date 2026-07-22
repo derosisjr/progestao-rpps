@@ -13,6 +13,7 @@
   --paper: #f4f1e9; --paper-2: #ebe6da; --card: #fffdf8;
   --ink: #0c1626; --muted: #5d6675; --line: #e2dccd;
   --ok: #1c7a4a; --pend: #b5490a;
+  --gold-ink: #8a6d1f; /* dourado com contraste AA para TEXTO sobre claro */
   /* Tokens de escala (D1 da revisão de UI/UX) */
   --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px; --sp-5: 24px; --sp-6: 32px; --sp-7: 48px;
   --fs-xs: .74rem; --fs-sm: .82rem; --fs-md: .9rem; --fs-lg: 1.05rem;
@@ -31,6 +32,11 @@ html[data-tema="escuro"] {
   --ok: #4ade80; --pend: #fbbf77;
 }
 * { box-sizing: border-box; }
+/* Acessibilidade: foco visível consistente + movimento reduzido */
+:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; border-radius: 4px; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
+}
 body { margin: 0; font: 15px/1.5 Inter, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--paper); color: var(--ink); }
 h1, h2 { font-family: Cambria, Georgia, serif; letter-spacing: -.01em; }
 h2 { margin: 0 0 4px; font-size: var(--fs-xl); } h3 { font-size: var(--fs-lg); } h4 { margin: 0 0 6px; font-size: var(--fs-md); color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
@@ -291,7 +297,8 @@ html[data-tema="escuro"] .ia-badge { background: #17284a; color: #93b4ff; }
 .wiz { background: var(--card); border: 1px solid var(--gold); border-radius: 14px; width: min(680px, 100%); max-height: 90vh; overflow: auto; }
 .wiz header { display: flex; justify-content: space-between; align-items: center; background: var(--navy); color: #fff; padding: 10px 14px; border-radius: 13px 13px 0 0; font-size: .88rem; }
 .wiz-corpo { padding: 16px 18px; }
-.wiz-tit { font-size: 1.05rem; margin-bottom: 2px; } .wiz-tit b { color: var(--gold); }
+.wiz-tit { font-size: 1.05rem; margin-bottom: 2px; } .wiz-tit b { color: var(--gold-ink); }
+html[data-tema="escuro"] .wiz-tit b { color: var(--gold-bright); }
 .wiz-perg { background: var(--paper); border-left: 3px solid var(--gold); border-radius: 8px; padding: 10px 12px; margin: 10px 0; font-size: .9rem; }
 .wiz-nivel { font-size: .72rem; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); font-weight: 700; margin-bottom: 4px; }
 .wiz-botoes { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0; }
@@ -416,6 +423,18 @@ html[data-tema="escuro"] .ag-cel.feito { color: var(--navy); }
 .ag-cel.agora { border-color: var(--gold); box-shadow: 0 0 0 1px var(--gold); color: var(--ink); font-weight: 700; }
 .ag-pct { align-self: center; font-size: .74rem; font-weight: 700; color: var(--muted); background: var(--paper-2); border-radius: 999px; padding: 3px 9px; white-space: nowrap; }
 .ag-pct.ok { background: var(--ok); color: #fff; }
+
+/* Mobile (≤640px): abas roláveis, tabelas roláveis, dialogs de tela cheia */
+@media (max-width: 640px) {
+  .abas { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; scroll-snap-type: x proximity; }
+  .abas::-webkit-scrollbar { display: none; }
+  .aba { white-space: nowrap; scroll-snap-align: start; }
+  .carteira-tbl, .dossie-tbl, .tbl { display: block; overflow-x: auto; }
+  dialog.dlg { width: 100vw; max-width: 100vw; height: 100dvh; max-height: 100dvh; margin: 0; border-radius: 0; border: 0; }
+  .dlg-head { border-radius: 0; }
+  .dlg-body { max-height: calc(100dvh - 52px); }
+  .piloto-box { width: 100%; }
+}
 .ag-prog { font-size: .86rem; color: var(--muted); }
 
 /* Identidade da assessoria (Ferramentas) */
