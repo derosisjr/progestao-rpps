@@ -1217,9 +1217,12 @@ Responda ESTRITAMENTE no schema JSON solicitado.`;
   function ligarSugestoes(el, aoMudar) {
     const depois = (msg, ids) => {
       salvar();
+      // A tarefa já nasce ao aceitar (o Plano deriva das lacunas) — aqui ela
+      // nasce também COM prazo estimado, sem passo extra do consultor.
+      const nP = (ids && ids.length) ? estimarPrazosCore(ids) : 0;
       if (aoMudar) aoMudar(ids || []);
       else { renderDiagnostico(); renderPainel(); renderClientes(); }
-      if (msg) toast(msg);
+      if (msg || nP) toast([msg, nP ? `${nP} prazo(s) estimado(s) no Plano.` : ""].filter(Boolean).join(" "));
     };
     $$("[data-sugp-ac]", el).forEach((b) => b.onclick = () => { aceitarCampoPerfil(b.dataset.sugpAc); depois(); });
     $$("[data-sugp-rej]", el).forEach((b) => b.onclick = () => {
@@ -1333,10 +1336,12 @@ Responda ESTRITAMENTE no schema JSON solicitado.`;
     } else {
       html += `<div class="plano-lista">` + lac.pendentes.map((x, i) => {
         const a = x.acao;
+        const j = store.diag["_j_" + a.id];
         return `<article class="tarefa" data-id="${a.id}">
           <div class="t-cab"><b>${i+1}. ${a.id}</b> ${a.nome} ${PG.essenciais.includes(a.id)?"⭐":""}
             <span class="dim-tag">${PG.dimensoes[a.dim]}</span></div>
           <div class="t-req">${x.req}</div>
+          ${j && j.lacunas && j.lacunas.length ? `<div class="t-lac">🤖 <b>O que falta comprovar:</b> ${j.lacunas.map(esc).join(" · ")}</div>` : ""}
           <div class="t-form">
             <label>Responsável <input data-t="resp" data-id="${a.id}" value="${(store.diag["_r_"+a.id]||"")}"></label>
             <label>Prazo <input type="date" data-t="prazo" data-id="${a.id}" value="${(store.diag["_p_"+a.id]||"")}"></label>
@@ -2009,19 +2014,28 @@ Produza apenas o documento, sem comentários fora dele.`;
   // Núcleo da estimativa — preenche apenas `_p_` vazios das pendências do alvo
   // (opcionalmente restrito a idsFiltro). Sem confirm/toast/render: reutilizado
   // pelo aceite de sugestões e pelo Piloto. Retorna o nº de prazos preenchidos.
+  // Modelo: trilhas PARALELAS por dimensão (CI/GC/EP andam juntas no RPPS);
+  // dentro de cada trilha, ações que dependem de LEI do ente entram primeiro e
+  // com fator maior (trâmite legislativo — a NC típica em auditoria real).
   function estimarPrazosCore(idsFiltro) {
     const L = store.perfil.alvo || 1;
     const lac = lacunasPara(L);
     if (!lac.pendentes.length) return 0;
-    let base = new Date(); base.setHours(0, 0, 0, 0);
-    let acc = 0, n = 0;
-    lac.pendentes.forEach((x) => {
-      acc += (ESFORCO_TIPO[x.acao.artefato.tipo] || 2) * 3; // ~3 dias por ponto de esforço
-      const k = "_p_" + x.acao.id;
-      if (store.diag[k]) return;
-      if (idsFiltro && idsFiltro.indexOf(x.acao.id) < 0) return;
-      const d = new Date(base); d.setDate(d.getDate() + acc);
-      store.diag[k] = d.toISOString().slice(0, 10); n++;
+    const base = new Date(); base.setHours(0, 0, 0, 0);
+    const ehLei = (x) => x.acao.artefato.tipo === "lei" || x.acao.id === "2.15";
+    let n = 0;
+    Object.keys(PG.dimensoes).forEach((D) => {
+      let acc = 0;
+      lac.pendentes.filter((x) => x.acao.dim === D)
+        .sort((a, b) => (ehLei(b) ? 1 : 0) - (ehLei(a) ? 1 : 0))
+        .forEach((x) => {
+          acc += (ESFORCO_TIPO[x.acao.artefato.tipo] || 2) * (ehLei(x) ? 7 : 3); // dias/ponto
+          const k = "_p_" + x.acao.id;
+          if (store.diag[k]) return;
+          if (idsFiltro && idsFiltro.indexOf(x.acao.id) < 0) return;
+          const d = new Date(base); d.setDate(d.getDate() + acc);
+          store.diag[k] = d.toISOString().slice(0, 10); n++;
+        });
     });
     if (n) salvar();
     return n;
