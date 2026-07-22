@@ -83,7 +83,8 @@ SCHEMA = {
             "type": "array",
             "items": {
                 "type": "object",
-                "properties": {"item": {"type": "string"}, "publicado": {"type": "boolean"}},
+                "properties": {"item": {"type": "string"}, "publicado": {"type": "boolean"},
+                               "url": {"type": "string"}},
                 "required": ["item", "publicado"], "additionalProperties": False,
             },
         },
@@ -101,6 +102,7 @@ Regras:
 - Em "evidencias", cite o documento/página/trecho ou a seção do site que fundamenta o nível.
 - Em "lacunas", liste objetivamente o que falta para subir de nível.
 - Avalie também cada item do rol de Transparência (a-r) como publicado (true/false) conforme o site.
+- Quando o material indicar a URL pública onde um item do rol está publicado, informe-a no campo "url" do item (o auditor confere a evidência pelo link).
 
 RUBRICA DAS 24 AÇÕES:
 {rubrica}
@@ -115,9 +117,13 @@ def analisar(docs, site_urls, dry_run=False, saida="analise.json", pasta_coleta=
     print("Carregando documentos…")
     blocos, txt_inline = carregar_docs(docs) if docs else ([], [])
     site_txt = ""
+    urls_rol = {}  # URL de evidência por item a-r (determinístico, do coletor)
     for u in site_urls:
         # Varredura determinística (coletor.py): catálogo a-r + download dos PDFs.
         catalogo = coletar(u, saida=pasta_coleta)
+        for k, info in (catalogo.get("transparencia") or {}).items():
+            if info.get("urls"):
+                urls_rol.setdefault(k, info["urls"][0])
         b2, t2 = carregar_docs(Path(pasta_coleta) / "docs-site")
         blocos += b2
         txt_inline += t2
@@ -188,13 +194,17 @@ def analisar(docs, site_urls, dry_run=False, saida="analise.json", pasta_coleta=
 
     texto = "".join(b.text for b in msg.content if getattr(b, "type", "") == "text")
     dados = json.loads(texto)
-    # normaliza transparência para chave a-r
+    # normaliza transparência para chave a-r (+ URL de evidência por item:
+    # base determinística do coletor, refinada pela URL apontada pela IA)
     tmap = {}
     for it in dados.get("transparencia", []):
         m = re.match(r"\s*([a-r])\b", it.get("item", ""))
         if m:
             tmap[m.group(1)] = bool(it.get("publicado"))
+            if it.get("url"):
+                urls_rol[m.group(1)] = it["url"]
     dados["_transparencia_map"] = tmap
+    dados["_transparencia_urls"] = urls_rol
     dados["_meta"] = {"modelo": MODELO, "docs": len(blocos) + len(txt_inline), "sites": len(site_urls)}
 
     Path(saida).write_text(json.dumps(dados, ensure_ascii=False, indent=2), "utf-8")

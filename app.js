@@ -604,7 +604,7 @@
     if (!pendOrd.length) md += `| — | — | — | Nenhuma pendência — o RPPS já reúne as condições do nível-alvo |\n`;
     // Rol de transparência (a-r) — status completo
     md += `\n## Transparência do site (ação 2.8 — rol a-r)\n`;
-    PG.transparencia.forEach((t) => { md += `- [${store.diag["_tr_" + t.k] ? "x" : " "}] ${t.k}) ${t.t}\n`; });
+    PG.transparencia.forEach((t) => { md += `- [${store.diag["_tr_" + t.k] ? "x" : " "}] ${t.k}) ${t.t}${store.diag["_trurl_" + t.k] ? " — " + store.diag["_trurl_" + t.k] : ""}\n`; });
     md += `\n## Próximos passos\n` +
       `1. Validar este diagnóstico com a equipe (Assistente do app).\n` +
       `2. Assinar o Termo de Adesão (ente + unidade gestora) e enviar pelo Cadprev.\n` +
@@ -731,8 +731,13 @@
       analiseDocs.catalogo = c;
       const tmap = c._transparencia_map || {};
       Object.keys(tmap).forEach((k) => { store.diag["_tr_" + k] = !!tmap[k]; });
+      // URL de evidência por item do rol (o coletor já as captura; o auditor
+      // confere exatamente por link público — validação contra auditoria real)
+      Object.entries(c.transparencia || {}).forEach(([k, v]) => {
+        if (v && v.urls && v.urls[0]) store.diag["_trurl_" + k] = v.urls[0];
+      });
       salvar(); renderDiagnostico(); renderDossie();
-      toast("Catálogo do site aplicado: transparência pré-marcada (heurística — confira).");
+      toast("Catálogo do site aplicado: transparência pré-marcada com URLs (heurística — confira).");
     });
   }
   function ligarUploadDocs(el) {
@@ -880,6 +885,7 @@ Regras:
 - Em "evidencias", cite o documento/trecho ou a seção do site que fundamenta o nível.
 - Em "lacunas", liste objetivamente o que falta para subir de nível.
 - Avalie também cada item do rol de Transparência (a-r) como publicado (true/false) conforme o site.
+- Quando o material indicar a URL pública onde um item do rol está publicado, informe-a no campo "url" do item (o auditor confere a evidência pelo link).
 
 RUBRICA DAS 24 AÇÕES:
 ${rubrica}
@@ -911,7 +917,7 @@ Responda ESTRITAMENTE no schema JSON solicitado.`;
         type: "array", items: {
           type: "object", additionalProperties: false,
           required: ["item", "publicado"],
-          properties: { item: { type: "string" }, publicado: { type: "boolean" } },
+          properties: { item: { type: "string" }, publicado: { type: "boolean" }, url: { type: "string" } },
         },
       },
     },
@@ -1101,10 +1107,15 @@ Responda ESTRITAMENTE no schema JSON solicitado.`;
       n++;
     });
     let tmap = (d && d._transparencia_map) || null;
-    if (!tmap && d && Array.isArray(d.transparencia)) { // aceita o formato bruto (array item/publicado)
-      tmap = {};
-      d.transparencia.forEach((it) => { const m = /^\s*([a-r])\b/.exec(it.item || ""); if (m) tmap[m[1]] = !!it.publicado; });
+    if (d && Array.isArray(d.transparencia)) { // formato bruto (array item/publicado[/url])
+      if (!tmap) tmap = {};
+      d.transparencia.forEach((it) => {
+        const m = /^\s*([a-r])\b/.exec(it.item || ""); if (!m) return;
+        if (!(m[1] in tmap)) tmap[m[1]] = !!it.publicado;
+        if (it.url) store.diag["_trurl_" + m[1]] = it.url; // URL de evidência do item
+      });
     }
+    if (d && d._transparencia_urls) Object.entries(d._transparencia_urls).forEach(([k, u]) => { if (u) store.diag["_trurl_" + k] = u; });
     if (tmap) Object.keys(tmap).forEach((k) => store.diag["_tr_" + k] = !!tmap[k]);
     salvar();
     return n;
@@ -1552,7 +1563,7 @@ Produza apenas o documento, sem comentários fora dele.`;
   }
   function gerChecklist(a) {
     if (a.id === "2.8") return `# ${a.artefato.titulo}\n\n${cab()}\n` +
-      PG.transparencia.map((t) => `- [${store.diag["_tr_" + t.k] ? "x" : " "}] ${t.k}) ${t.t}`).join("\n") + "\n";
+      PG.transparencia.map((t) => `- [${store.diag["_tr_" + t.k] ? "x" : " "}] ${t.k}) ${t.t}${store.diag["_trurl_" + t.k] ? " — " + store.diag["_trurl_" + t.k] : ""}`).join("\n") + "\n";
     return gerDocumento(a);
   }
   function assinaturas() {
@@ -1613,7 +1624,12 @@ Produza apenas o documento, sem comentários fora dele.`;
             const disp = store.perfil.dispensaComite && a.id === "2.7";
             const linha28 = a.id === "2.8"
               ? `<tr class="tr-transp"><td colspan="5"><details class="transp-det"><summary><b>Rol de transparência do site (a-r)</b> — ${transpOk}/${PG.transparencia.length} publicados</summary>
-                  <div class="check-lista">${PG.transparencia.map((t) => `<label class="check-item"><input type="checkbox" data-tr="${t.k}" ${store.diag["_tr_"+t.k]?"checked":""}><span><b>${t.k})</b> ${t.t}</span></label>`).join("")}</div>
+                  <div class="check-lista">${PG.transparencia.map((t) => {
+                    const u = store.diag["_trurl_" + t.k] || "";
+                    return `<span class="check-item"><label class="tr-lbl"><input type="checkbox" data-tr="${t.k}" ${store.diag["_tr_"+t.k]?"checked":""}><span><b>${t.k})</b> ${t.t}</span></label>` +
+                      (u ? `<a class="tr-go" href="${esc(u)}" target="_blank" rel="noopener" title="${esc(u)}">🔗</a>` : "") +
+                      `<button class="linkbtn" data-trurl="${t.k}" title="${u ? "Editar" : "Informar"} a URL pública da evidência (o auditor confere pelo link)">✎</button></span>`;
+                  }).join("")}</div>
                   ${store.diag["_site_rel"] ? `<button class="btn mini" id="transp-site-rel">⬇ Auditoria do site (IA) (.md)</button>` : ""}</details></td></tr>`
               : "";
             return `<tr class="${ok ? "" : "row-pend"}">
@@ -1647,6 +1663,13 @@ Produza apenas o documento, sem comentários fora dele.`;
       abrirAnexo(id, +i);
     });
     $$("[data-tr]", el).forEach((c) => c.onchange = () => { store.diag["_tr_" + c.dataset.tr] = c.checked; salvar(); renderDossie(); renderPainel(); });
+    $$("[data-trurl]", el).forEach((b) => b.onclick = () => {
+      const k = b.dataset.trurl;
+      const u = prompt(`URL pública do item ${k}) do rol de transparência:`, store.diag["_trurl_" + k] || "");
+      if (u === null) return;
+      if (u.trim()) store.diag["_trurl_" + k] = u.trim(); else delete store.diag["_trurl_" + k];
+      salvar(); renderDossie();
+    });
     if ($("#transp-site-rel")) $("#transp-site-rel").onclick = () => baixar("auditoria-site-rpps.md", store.diag["_site_rel"] || "");
     $("#kit-tudo").onclick = () => baixarDoc("kit-certificacao-progestao", gerarKitMd(), "Kit de Certificação — Pró-Gestão RPPS");
     $("#preaud-doc").onclick = () => baixarDoc("relatorio-pre-auditoria-progestao", gerarPreAuditoriaMd(), "Relatório de Pré-Auditoria — Pró-Gestão RPPS");
@@ -1669,7 +1692,7 @@ Produza apenas o documento, sem comentários fora dele.`;
       md += `| ${a.id} ${a.nome}${PG.essenciais.includes(a.id) ? " ⭐" : ""} | ${PG.dimensoes[a.dim]} | ${romano[Math.min(at, 4)]} | ${at >= L ? "OK" : "PENDENTE"} | ${a.artefato.titulo} | ${evs.join("; ")} |\n`;
     });
     md += `\n## Rol de Transparência (ação 2.8)\n` +
-      PG.transparencia.map((t) => `- [${store.diag["_tr_" + t.k] ? "x" : " "}] ${t.k}) ${t.t}`).join("\n") + "\n";
+      PG.transparencia.map((t) => `- [${store.diag["_tr_" + t.k] ? "x" : " "}] ${t.k}) ${t.t}${store.diag["_trurl_" + t.k] ? " — " + store.diag["_trurl_" + t.k] : ""}`).join("\n") + "\n";
     return md;
   }
   // Relatório de Pré-Auditoria: espelha a análise documental da certificadora —

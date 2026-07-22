@@ -144,6 +144,8 @@ html[data-tema="escuro"] .ia-badge { background: #17284a; color: #93b4ff; }
 .check-lista { display: flex; flex-direction: column; gap: 4px; }
 .check-item { display: flex; gap: 10px; align-items: flex-start; background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 9px 12px; cursor: pointer; font-size: .88rem; }
 .check-item input { margin-top: 3px; }
+.check-item .tr-lbl { display: flex; gap: 10px; align-items: flex-start; cursor: pointer; flex: 1; }
+.check-item .tr-go { text-decoration: none; align-self: center; }
 
 /* Artefatos */
 .art-wrap { display: grid; grid-template-columns: 300px 1fr; gap: 14px; }

@@ -284,7 +284,9 @@ def gerar_md_dossie(niveis, alvo, perfil, extras):
         md.append(f"| {aid} {nome}{estrela} | {dimensao(aid)} | {ROMANO[atual]} | {status}{extra} | {titulo} | {evid} |")
     md.append("\n## Rol de Transparência (ação 2.8) — publicar no site")
     for k, t in TRANSPARENCIA:
-        md.append(f"- [ ] {k}) {t}")
+        marca = "x" if extras.get("_tr_" + k) else " "
+        url = extras.get("_trurl_" + k) or ""
+        md.append(f"- [{marca}] {k}) {t}" + (f" — {url}" if url else ""))
     return "\n".join(md)
 
 
