@@ -1733,6 +1733,7 @@ Produza apenas o documento, sem comentários fora dele.`;
         <div><b>Índice de Prontidão para Auditoria</b><br><small>${ip.prontas} de ${ip.total} evidências prontas (as N.A. não contam)</small>
         <div class="track"><i style="width:${ip.pct}%"></i></div></div></div>
       <div class="cta"><button class="btn primario" id="kit-tudo">📦 Kit completo (Word, 1 clique)</button>
+      <button class="btn" id="pasta-cert" title="Zip com uma pasta por ação: documento + evidências + anexos — o formato que a certificadora consome">🗂 Pasta da Certificadora (.zip)</button>
       <button class="btn" id="preaud-doc">⬇ Pré-Auditoria (Word)</button>
       <button class="btn" id="dossie-doc">⬇ Dossiê (Word)</button>
       <button class="btn" id="portal-cli">🔗 Portal do cliente (HTML)</button>
@@ -1794,6 +1795,7 @@ Produza apenas o documento, sem comentários fora dele.`;
     });
     if ($("#transp-site-rel")) $("#transp-site-rel").onclick = () => baixar("auditoria-site-rpps.md", store.diag["_site_rel"] || "");
     $("#kit-tudo").onclick = () => baixarDoc("kit-certificacao-progestao", gerarKitMd(), "Kit de Certificação — Pró-Gestão RPPS");
+    if ($("#pasta-cert")) $("#pasta-cert").onclick = exportarPastaCertificadora;
     $("#preaud-doc").onclick = () => baixarDoc("relatorio-pre-auditoria-progestao", gerarPreAuditoriaMd(), "Relatório de Pré-Auditoria — Pró-Gestão RPPS");
     $("#dossie-doc").onclick = () => baixarDoc("dossie-evidencias-progestao", gerarDossieMd(), "Dossiê de Evidências — Pró-Gestão RPPS");
     $("#portal-cli").onclick = exportarPortalCliente;
@@ -1908,15 +1910,19 @@ Produza apenas o documento, sem comentários fora dele.`;
     fechaLista(); fechaTab();
     return html;
   }
-  function baixarDoc(nomeBase, md, titulo) {
+  // HTML do documento Word (.doc) — usado no download individual e na Pasta
+  // da Certificadora (zip).
+  function docHtml(md, titulo) {
     const ass = lerLS("pg_assessoria", {}) || {};
-    const html = '<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word"><head><meta charset="utf-8">' +
-      `<title>${esc(titulo || nomeBase)}</title>` +
+    return '<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word"><head><meta charset="utf-8">' +
+      `<title>${esc(titulo || "Documento")}</title>` +
       "<style>body{font-family:Calibri,Arial,sans-serif;font-size:11pt}h1,h2,h3,h4{font-family:Cambria,Georgia,serif}table{border-collapse:collapse}td,th{border:1pt solid #999;padding:4pt;font-size:10pt;vertical-align:top}th{background:#eee}</style></head><body>" +
       '<p style="color:#b5490a;font-size:9pt"><b>⚠ MINUTA GERADA PELO APP PRÓ-GESTÃO — revisar (inclusive juridicamente) e aprovar pelas instâncias competentes antes de uso oficial.</b></p>' +
       (ass.nome ? `<p style="color:#5d6675;font-size:9pt">Elaborado por ${esc(ass.nome)}${ass.contato ? " — " + esc(ass.contato) : ""}</p>` : "") +
       mdParaHtml(md) + "</body></html>";
-    baixar(nomeBase + ".doc", html, "application/msword");
+  }
+  function baixarDoc(nomeBase, md, titulo) {
+    baixar(nomeBase + ".doc", docHtml(md, titulo || nomeBase), "application/msword");
   }
   function toast(msg) {
     let t = $("#toast"); if (!t) { t = document.createElement("div"); t.id = "toast"; document.body.appendChild(t); }
@@ -2183,6 +2189,107 @@ h1{color:#0c1b30}.card{background:#fffdf8;border:1px solid #e2dccd;border-radius
     toast("Portal do cliente gerado — envie o HTML ao RPPS.");
   }
 
+  // ── Pasta da Certificadora: .zip com uma pasta por ação (documento + docs
+  // complementares + evidencias.md + anexos reais do cofre) — o formato exato
+  // que a certificadora consome via nuvem (validação contra auditoria real).
+  // ZIP método STORE (sem compressão), em JS puro: Explorer e nuvens leem nativo.
+  const _crcTab = (() => {
+    const t = new Uint32Array(256);
+    for (let n = 0; n < 256; n++) {
+      let c = n;
+      for (let k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
+      t[n] = c >>> 0;
+    }
+    return t;
+  })();
+  function crc32(u8) {
+    let c = 0xFFFFFFFF;
+    for (let i = 0; i < u8.length; i++) c = _crcTab[(c ^ u8[i]) & 0xFF] ^ (c >>> 8);
+    return (c ^ 0xFFFFFFFF) >>> 0;
+  }
+  // entradas: [{nome, dados: Uint8Array}] — nomes em UTF-8 (bit 11 do flag)
+  function zipStore(entradas) {
+    const enc = new TextEncoder();
+    const u16 = (v) => new Uint8Array([v & 255, (v >> 8) & 255]);
+    const u32 = (v) => new Uint8Array([v & 255, (v >>> 8) & 255, (v >>> 16) & 255, (v >>> 24) & 255]);
+    const agora = new Date();
+    const dosTime = ((agora.getHours() << 11) | (agora.getMinutes() << 5) | (agora.getSeconds() >> 1)) & 0xFFFF;
+    const dosDate = (((agora.getFullYear() - 1980) << 9) | ((agora.getMonth() + 1) << 5) | agora.getDate()) & 0xFFFF;
+    const partes = [], centrais = [];
+    let offset = 0;
+    const tamanho = (arr) => arr.reduce((s, a) => s + a.length, 0);
+    entradas.forEach((e) => {
+      const nome = enc.encode(e.nome);
+      const crc = crc32(e.dados);
+      const cab = [u32(0x04034b50), u16(20), u16(0x0800), u16(0), u16(dosTime), u16(dosDate),
+        u32(crc), u32(e.dados.length), u32(e.dados.length), u16(nome.length), u16(0)];
+      partes.push(...cab, nome, e.dados);
+      centrais.push({ nome, crc, tam: e.dados.length, offset });
+      offset += tamanho(cab) + nome.length + e.dados.length;
+    });
+    const iniCentral = offset;
+    centrais.forEach((c) => {
+      const cab = [u32(0x02014b50), u16(20), u16(20), u16(0x0800), u16(0), u16(dosTime), u16(dosDate),
+        u32(c.crc), u32(c.tam), u32(c.tam), u16(c.nome.length), u16(0), u16(0), u16(0), u16(0), u32(0), u32(c.offset)];
+      partes.push(...cab, c.nome);
+      offset += tamanho(cab) + c.nome.length;
+    });
+    partes.push(u32(0x06054b50), u16(0), u16(0), u16(centrais.length), u16(centrais.length), u32(offset - iniCentral), u32(iniCentral), u16(0));
+    return new Blob(partes, { type: "application/zip" });
+  }
+  const slugArq = (s) => (s || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^\w]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 48);
+  async function exportarPastaCertificadora() {
+    const enc = new TextEncoder();
+    const md2doc = (md, titulo) => enc.encode(docHtml(md, titulo));
+    try {
+      toast("Montando a Pasta da Certificadora…");
+      const entradas = [
+        { nome: "00-DOSSIE-EVIDENCIAS.doc", dados: md2doc(gerarDossieMd(), "Dossiê de Evidências") },
+        { nome: "00-PRE-AUDITORIA.doc", dados: md2doc(gerarPreAuditoriaMd(), "Relatório de Pré-Auditoria") },
+        { nome: "00-PLANO-DE-TRABALHO.doc", dados: md2doc(gerarPlanoTrabalhoDoc(), "Plano de Trabalho") },
+        { nome: "00-RELATORIO-EXECUTIVO.doc", dados: md2doc(gerarRelatorioExec(), "Relatório Executivo") },
+        { nome: "00-TERMO-DE-ADESAO.doc", dados: md2doc(preencherPerfil(gerarTermo()), "Termo de Adesão") },
+      ];
+      let n = 0;
+      for (const a of PG.acoes) {
+        if (store.perfil.dispensaComite && a.id === "2.7") continue;
+        n++;
+        const pasta = `${String(n).padStart(2, "0")}-${a.id}-${slugArq(a.nome)}/`;
+        const md = preencherPerfil(store.diag["_ia_md_" + a.id] || gerarArtefato(a.id));
+        entradas.push({ nome: pasta + "documento-" + slugArq(a.artefato.titulo) + ".doc", dados: md2doc(md, a.artefato.titulo) });
+        (PG.docsPorAcao && PG.docsPorAcao[a.id] || []).forEach((docId) => {
+          if (temModelo(docId)) entradas.push({ nome: pasta + slugArq(docId) + ".doc", dados: md2doc(preencherPerfil(gerarArtefato(docId)), docMeta(docId).titulo) });
+        });
+        const evsLista = PG.evidencias_auditoria[a.id] || [];
+        const j = store.diag["_j_" + a.id];
+        let evMd = `# ${a.id} ${a.nome} — evidências\n\n` + evsLista.map((e, i) => {
+          const st = store.diag[`_ev_${a.id}_${i}`] || "";
+          return `- ${st === "ok" ? "[x]" : st === "na" ? "[N.A.]" : "[ ]"} ${e}`;
+        }).join("\n") + "\n";
+        if (j && j.evidencias && j.evidencias.length) evMd += `\n## Evidências apontadas na análise\n` + j.evidencias.map((e) => `- ${e}`).join("\n") + "\n";
+        if (a.id === "2.8") evMd += `\n## Rol de transparência (URLs de evidência)\n` + PG.transparencia.map((t) =>
+          `- [${store.diag["_tr_" + t.k] ? "x" : " "}] ${t.k}) ${t.t}${store.diag["_trurl_" + t.k] ? " — " + store.diag["_trurl_" + t.k] : ""}`).join("\n") + "\n";
+        entradas.push({ nome: pasta + "evidencias.md", dados: enc.encode(evMd) });
+        for (let i = 0; i < evsLista.length; i++) {
+          const meta = store.diag[`_anx_${a.id}_${i}`];
+          if (!meta) continue;
+          try {
+            const blob = await idbGet(anexoKey(a.id, i));
+            if (blob) entradas.push({ nome: pasta + "anexos/" + String(i + 1).padStart(2, "0") + "-" + (meta.nome || "anexo").replace(/[\\/:*?"<>|]+/g, "_"),
+              dados: new Uint8Array(await blob.arrayBuffer()) });
+          } catch (e) { /* anexo indisponível — segue sem ele */ }
+        }
+      }
+      const blob = zipStore(entradas);
+      const u = URL.createObjectURL(blob), aEl = document.createElement("a");
+      aEl.href = u; aEl.download = `pasta-certificadora-${slugArq(store.perfil.rppsNome || "rpps") || "rpps"}.zip`; aEl.click();
+      setTimeout(() => URL.revokeObjectURL(u), 3000);
+      toast(`Pasta da Certificadora gerada — ${entradas.length} arquivo(s) em ${n} pastas de ação.`);
+    } catch (e) {
+      alert("Falha ao montar a Pasta da Certificadora: " + (e && e.message ? e.message : e));
+    }
+  }
+
   // ── Piloto de Certificação: fluxo único guiado (site + PDFs → RPPS pronto) ───
   // Encadeia auditoria do site → análise → revisão (_sug_) → prazos → resumo.
   // Princípio mantido: a IA só SUGERE; nada entra no diagnóstico sem aceite.
@@ -2297,6 +2404,7 @@ h1{color:#0c1b30}.card{background:#fffdf8;border:1px solid #e2dccd;border-radius
         </div>
         <div class="cta">
           <button class="btn primario" id="pil-kit">📦 Kit dos documentos faltantes (Word)</button>
+          <button class="btn" id="pil-pasta">🗂 Pasta da Certificadora (.zip)</button>
           <button class="btn" id="pil-preaud">⬇ Pré-Auditoria (Word)</button>
           <button class="btn" id="pil-relexec">📄 Relatório Executivo (Word)</button>
           <button class="btn" id="pil-fim">Concluir ✓</button>
@@ -2325,6 +2433,7 @@ h1{color:#0c1b30}.card{background:#fffdf8;border:1px solid #e2dccd;border-radius
     };
     if ($("#pil-assist")) $("#pil-assist").onclick = () => { fecharPiloto(); abrirAssistente(); };
     if ($("#pil-kit")) $("#pil-kit").onclick = () => baixarDoc("kit-certificacao-progestao", gerarKitMd(), "Kit de Certificação — Pró-Gestão RPPS");
+    if ($("#pil-pasta")) $("#pil-pasta").onclick = exportarPastaCertificadora;
     if ($("#pil-preaud")) $("#pil-preaud").onclick = () => baixarDoc("relatorio-pre-auditoria-progestao", gerarPreAuditoriaMd(), "Relatório de Pré-Auditoria — Pró-Gestão RPPS");
     if ($("#pil-relexec")) $("#pil-relexec").onclick = () => baixarDoc("relatorio-executivo-progestao", gerarRelatorioExec(), "Relatório Executivo — Pró-Gestão RPPS");
     if ($("#pil-fim")) $("#pil-fim").onclick = fecharPiloto;
