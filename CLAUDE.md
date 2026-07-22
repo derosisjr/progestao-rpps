@@ -14,6 +14,10 @@ Deploy: GitHub Pages na branch `master`.
   I=18/II=20/III=22/IV=24, rol a-r, evidências, `cmn5272` com limites por nível e `obrigacoes`
   recorrentes) e `rubrica.py` (Python: idem, `CMN_5272`/`OBRIGACOES`). **Sempre atualizar os
   dois juntos**; revisar limiares/normas anualmente.
+- **Schema da análise em 2 espelhos** — `SCHEMA_ANALISE` (app.js) × `SCHEMA` (analisador.py):
+  mesmo JSON Schema da análise por IA (ações, transparência com `url` por item, `perfil`
+  extraído). **Qualquer mudança entra nos dois juntos** (o `analise.json` do CLI é importado
+  pelo mesmo `aplicarAnalise` do app).
 - **Templates dos 24 documentos** — `modelos/<id>.md` (fonte editável, um por ação) →
   `python gerar_modelos_js.py` → `modelos.js` (consumido pelo app e conferido com 24/24).
   O `gerador.py` lê os mesmos `.md` diretamente. **Após editar qualquer `modelos/*.md`,
@@ -22,6 +26,14 @@ Deploy: GitHub Pages na branch `master`.
   `pg_perfil::<id>`/`pg_diag::<id>`), diagnóstico por upload/assistente/importação, plano de
   trabalho, artefatos, dossiê. IA (Claude API direto do navegador, chave em `pg_apikey`) é
   **opcional** — os documentos saem completos sem ela.
+- **Piloto de Certificação (jul/2026)** — overlay guiado (banner no Painel p/ cliente novo +
+  botão no Diagnóstico) que encadeia site→análise→revisão→prazos→resumo com os núcleos
+  reutilizáveis (`auditarSiteCore`/`analisarCore`/`estimarPrazosCore`); tudo cai em `_sug_`/
+  `_sug_perfil` com aceite. Sem chave de API vira trilho do caminho gratuito. A **Pasta da
+  Certificadora** (`exportarPastaCertificadora`, zip STORE em JS puro) exporta pasta por ação
+  com documento+evidências+anexos; URLs do rol vivem em `_trurl_<k>`. PDFs com texto vão à IA
+  como **texto extraído** (pdf.js via CDN sob demanda — única exceção ao "sem CDN"; fallback
+  visão p/ escaneados) e o prompt fixo usa `cache_control` (app e analisador.py).
 - **Fluxo da consultoria (jul/2026)** — recursos pensados para a carteira do consultor:
   - **Painel da Carteira** (Painel, 2+ clientes): tabela com nível certificável (`motorDe`
     parametrizado), alvo, essenciais, % do plano, próximo marco e frescor (`_ts` em `salvar()`);
